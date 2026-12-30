@@ -1,0 +1,74 @@
+apps/frontend/pages/index.tsx
+  s_eba19bad2585c8::t_823f81651b3532 4,55,91,156-158,192
+apps/frontend/components/ScanAction.tsx
+  s_eba19bad2585c8::t_823f81651b3532 1-26,30-49
+  s_eba19bad2585c8::t_8b0fe680d168f1 27-29
+scripts/browser.cjs
+  s_eba19bad2585c8::t_63b03e81b5fb66 102-120,122,153-174,176-182,186-187,347,361,365-370,376-404,406,418
+  s_eba19bad2585c8::t_e86ee33c4ecf39 175
+apps/backend/src/auth/dto/auth-session.dto.ts
+  s_eba19bad2585c8::t_42e1c8bf942b53 1,5-7
+apps/backend/src/scan/scan.service.ts
+  s_eba19bad2585c8::t_42e1c8bf942b53 10,363-370,434,436,438
+  s_eba19bad2585c8::t_cafa0c96c290a9 435
+apps/frontend/pages/profile.tsx
+  s_eba19bad2585c8::t_823f81651b3532 87,108
+apps/backend/src/auth/require-session.guard.ts
+  s_eba19bad2585c8::t_42e1c8bf942b53 5,8-9,14-15,18-19,21,37-40,42-45
+  s_eba19bad2585c8::t_44eb84f0f8440c 20,41
+apps/backend/src/catalog/catalog-index.service.ts
+  s_eba19bad2585c8::t_42e1c8bf942b53 18,25-34,48-50
+  s_eba19bad2585c8::t_d596389f98e4de 51-66
+apps/frontend/pages/review/[scanId]/finalize.tsx
+  s_eba19bad2585c8::t_823f81651b3532 356,1014,1146-1159,1162-1191
+apps/frontend/pages/binder.tsx
+  s_eba19bad2585c8::t_823f81651b3532 4,6,372,568,744,848,858,897,919,925,931,1055,1067-1068,1206
+  s_eba19bad2585c8::t_79d359fbd74c6b 373,379-380,384,1306
+apps/backend/src/auth/auth.controller.ts
+  s_eba19bad2585c8::t_42e1c8bf942b53 7-8,34,50,64-80,82-86,88,110,115,129
+  s_eba19bad2585c8::t_0b28561bbb21b7 81,87
+apps/backend/src/auth/auth.service.ts
+  s_eba19bad2585c8::t_42e1c8bf942b53 27-43,119-124,152
+apps/backend/src/auth/dto/auth-user.dto.ts
+  s_eba19bad2585c8::t_42e1c8bf942b53 5-6
+  s_eba19bad2585c8::t_c181b87881a620 4
+apps/frontend/lib/api.ts
+  s_eba19bad2585c8::t_823f81651b3532 31,39,397-398
+  s_eba19bad2585c8::t_b0a06017652a8c 399-400
+apps/frontend/pages/cards/[cardId].tsx
+  s_eba19bad2585c8::t_823f81651b3532 6,253-254,513,544,685
+apps/backend/src/scan/scan.controller.ts
+  s_eba19bad2585c8::t_42e1c8bf942b53 29,48
+apps/frontend/pages/scan.tsx
+  s_eba19bad2585c8::t_823f81651b3532 5,89-93,95,144-146,154,156,158-160,163-164,179
+scripts/catalog-check.cjs
+  s_eba19bad2585c8::t_42e1c8bf942b53 92
+apps/frontend/components/AppShell.tsx
+  s_eba19bad2585c8::t_823f81651b3532 14,38,55,60,72-78,116
+LOCAL-AUDIT.md
+  s_eba19bad2585c8::t_a3740eb7d9c5ff 20-21,25,27
+apps/frontend/lib/auth-context.tsx
+  s_eba19bad2585c8::t_823f81651b3532 21,54,68
+apps/frontend/components/CardOrigin.tsx
+  s_eba19bad2585c8::t_823f81651b3532 1-11
+apps/backend/test/demo-login.spec.ts
+  s_eba19bad2585c8::t_334a81bb9910ec 1-54
+apps/frontend/pages/review/[scanId].tsx
+  s_eba19bad2585c8::t_fdc64cdb0e37d6 144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9d284ee85258ca7843f1b389cf9fec4639f765d2",
+  "prompts": {},
+  "sessions": {
+    "s_eba19bad2585c8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c47e-8fa8-77f1-8341-d3955dd40d71",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Michael Shuff <mjshuff23@gmail.com>"
+    }
+  }
+}
