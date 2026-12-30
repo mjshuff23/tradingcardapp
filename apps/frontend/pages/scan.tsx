@@ -2,6 +2,7 @@ import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { FormEvent, useEffect, useState } from 'react';
+import { ScanAction } from '../components/ScanAction';
 import { AppShell } from '../components/AppShell';
 import { CardImage } from '../components/CardImage';
 import { PageHeader } from '../components/PageHeader';
@@ -85,8 +86,13 @@ function UploadChoiceField({
 }
 
 export default function ScanPage() {
+  const { user } = useAuth();
+  return <ScanWorkspace key={user?.id ?? 'guest'} />;
+}
+
+function ScanWorkspace() {
   const router = useRouter();
-  const { authenticated, loading } = useAuth();
+  const { authenticated, demoLoginAvailable, loading, user } = useAuth();
   const [frontImageFile, setFrontImageFile] = useState<File | null>(null);
   const [backImageFile, setBackImageFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
@@ -135,7 +141,9 @@ export default function ScanPage() {
         <PageHeader
           eyebrow="Scan Intake"
           title="Upload a card and send it through review."
-          description="Scans are private to signed-in collectors now. Guests can still explore the demo inventory without creating data."
+          description={user?.isDemo
+            ? 'Demo scans and notes are visible to everyone using this local binder. Use a personal account for private scans.'
+            : 'Upload the front and back for a better match. Review the result before saving.'}
           actions={
             <Link className={ghostButtonClass} href="/binder">
               Go to inventory
@@ -143,15 +151,17 @@ export default function ScanPage() {
           }
         />
 
-        {!loading && !authenticated ? (
+        {loading ? null : !authenticated ? (
           <section className={cn(surfaceClass, 'p-6 sm:p-8')}>
-            <h2 className={surfaceTitleClass}>Sign in to create scans</h2>
+            <h2 className={surfaceTitleClass}>{demoLoginAvailable ? 'Try a demo scan' : 'Sign in to create scans'}</h2>
             <p className={cn(surfaceCopyClass, 'mt-3')}>
-              Uploads, confirmations, and saved scan jobs belong to a real user profile. The demo
-              collection stays browse-only.
+              {demoLoginAvailable
+                ? 'No signup needed. Saved scans and notes appear alongside the examples in the guest binder.'
+                : 'Log in or create an account to save scans to your private binder.'}
             </p>
             <div className={cn(actionRowClass, 'mt-5')}>
-              <Link className={primaryButtonClass} href="/login">
+              {demoLoginAvailable ? <ScanAction /> : null}
+              <Link className={demoLoginAvailable ? secondaryButtonClass : primaryButtonClass} href="/login">
                 Log in
               </Link>
               <Link className={secondaryButtonClass} href="/signup">
@@ -166,8 +176,7 @@ export default function ScanPage() {
                 <div>
                   <h2 className={surfaceTitleClass}>Image upload</h2>
                   <p className={cn(finePrintClass, 'mt-2')}>
-                    Files go straight to your private scan workspace. On mobile, you can now either
-                    open your library or jump directly into the camera.
+                    Choose photos from your device or use your phone’s camera.
                   </p>
                 </div>
               </div>

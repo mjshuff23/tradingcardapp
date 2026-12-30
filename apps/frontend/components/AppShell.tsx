@@ -11,6 +11,7 @@ import {
   primaryButtonClass,
   shellClass,
 } from '../lib/ui';
+import { ScanAction } from './ScanAction';
 import { StatusPill } from './StatusPill';
 
 const navItems = [
@@ -34,7 +35,7 @@ function initialsFor(name: string) {
 
 export function AppShell({ children }: AppShellProps) {
   const router = useRouter();
-  const { authenticated, loading, logout, user } = useAuth();
+  const { authenticated, demoLoginAvailable, loading, logout, user } = useAuth();
   const { theme, toggleTheme } = useTheme();
 
   return (
@@ -51,14 +52,12 @@ export function AppShell({ children }: AppShellProps) {
                   Trading Card App
                 </strong>
                 <small className="mt-1 block truncate text-sm text-[var(--muted)] max-[760px]:max-w-[240px]">
-                  {authenticated
-                    ? 'Signed-in collection workspace.'
-                    : 'Demo binder with private accounts ready.'}
+                  {user?.isDemo ? 'Shared local binder' : authenticated ? 'Private collection' : 'Demo collection'}
                 </small>
               </span>
             </Link>
 
-            <div className="flex w-full flex-wrap items-center justify-end gap-3 max-[760px]:justify-between">
+            <div className="flex flex-wrap items-center justify-end gap-3 max-[760px]:w-full max-[760px]:justify-between">
               <button
                 className="inline-flex h-11 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-soft)] px-4 text-sm font-medium text-[var(--text)] outline-none hover:bg-[var(--surface-strong)] focus:shadow-[var(--ring)]"
                 type="button"
@@ -70,6 +69,13 @@ export function AppShell({ children }: AppShellProps) {
 
               {loading ? (
                 <StatusPill label="Checking session" />
+              ) : user?.isDemo ? (
+                <div className="flex items-center gap-2">
+                  <StatusPill label="Demo session" tone="accent" />
+                  <button className={compactGhostButtonClass} type="button" onClick={() => void logout()}>
+                    Log out
+                  </button>
+                </div>
               ) : authenticated && user ? (
                 <div className="flex min-w-0 items-center gap-3 rounded-full border border-[var(--border)] bg-[var(--surface)]/95 px-3 py-2 shadow-[var(--shadow-sm)] max-[760px]:w-full max-[760px]:justify-between">
                   <div className="flex min-w-0 items-center gap-3">
@@ -107,7 +113,7 @@ export function AppShell({ children }: AppShellProps) {
                 </div>
               ) : (
                 <div className="flex flex-wrap items-center gap-2 max-[760px]:w-full max-[760px]:justify-between">
-                  <StatusPill label="Demo collection" tone="accent" />
+                  {demoLoginAvailable ? <ScanAction header /> : null}
                   <Link className={ghostButtonClass} href="/login">
                     Log in
                   </Link>

@@ -353,7 +353,7 @@ function buildWebSuggestionState(
 
 export default function FinalizeScanPage() {
   const router = useRouter();
-  const { authenticated, loading } = useAuth();
+  const { authenticated, loading, user } = useAuth();
   const scanId = useMemo(() => {
     const raw = router.query.scanId;
     if (!raw) {
@@ -1011,6 +1011,7 @@ export default function FinalizeScanPage() {
                     Status
                   </label>
                   <ThemedSelect
+                    disabled={user?.isDemo}
                     value={form.collectionStatus}
                     onChange={(nextValue) =>
                       setForm({ ...form, collectionStatus: nextValue as CollectionStatus })
@@ -1142,46 +1143,52 @@ export default function FinalizeScanPage() {
               </div>
             </section>
 
-            <section className={cn(surfaceClass, 'p-6 sm:p-8')}>
-              <div className={sectionHeaderClass}>
-                <div>
-                  <h2 className={surfaceTitleClass}>Image handling</h2>
-                  <p className={cn(finePrintClass, 'mt-2')}>
-                    Choose whether the scan image becomes your personal front image and whether it
-                    also seeds the shared canonical image.
-                  </p>
+            {user?.isDemo ? (
+              <p className={messageClass()}>
+                This saves a new copy tagged “Original scan” in the guest binder. Its photos and notes will be visible to other guests.
+              </p>
+            ) : (
+              <section className={cn(surfaceClass, 'p-6 sm:p-8')}>
+                <div className={sectionHeaderClass}>
+                  <div>
+                    <h2 className={surfaceTitleClass}>Image handling</h2>
+                    <p className={cn(finePrintClass, 'mt-2')}>
+                      Choose whether the scan image becomes your personal front image and whether it
+                      also seeds the shared canonical image.
+                    </p>
+                  </div>
                 </div>
-              </div>
 
-              <div className={cn(actionRowClass, 'mt-6')}>
-                <label className={cn(checkboxRowClass, 'cursor-pointer')}>
-                  <input
-                    className={checkboxInputClass}
-                    type="checkbox"
-                    checked={form.keepScanImage}
-                    onChange={(event) =>
-                      setForm({ ...form, keepScanImage: event.target.checked })
-                    }
-                  />
-                  <span className="text-sm font-medium text-[var(--text)]">
-                    Keep scan image as the initial personal card image
-                  </span>
-                </label>
-                <label className={cn(checkboxRowClass, 'cursor-pointer')}>
-                  <input
-                    className={checkboxInputClass}
-                    type="checkbox"
-                    checked={form.promoteToCanonical}
-                    onChange={(event) =>
-                      setForm({ ...form, promoteToCanonical: event.target.checked })
-                    }
-                  />
-                  <span className="text-sm font-medium text-[var(--text)]">
-                    Seed the shared canonical image from this scan for future fallback use
-                  </span>
-                </label>
-              </div>
-            </section>
+                <div className={cn(actionRowClass, 'mt-6')}>
+                  <label className={cn(checkboxRowClass, 'cursor-pointer')}>
+                    <input
+                      className={checkboxInputClass}
+                      type="checkbox"
+                      checked={form.keepScanImage}
+                      onChange={(event) =>
+                        setForm({ ...form, keepScanImage: event.target.checked })
+                      }
+                    />
+                    <span className="text-sm font-medium text-[var(--text)]">
+                      Keep scan image as the initial personal card image
+                    </span>
+                  </label>
+                  <label className={cn(checkboxRowClass, 'cursor-pointer')}>
+                    <input
+                      className={checkboxInputClass}
+                      type="checkbox"
+                      checked={form.promoteToCanonical}
+                      onChange={(event) =>
+                        setForm({ ...form, promoteToCanonical: event.target.checked })
+                      }
+                    />
+                    <span className="text-sm font-medium text-[var(--text)]">
+                      Seed the shared canonical image from this scan for future fallback use
+                    </span>
+                  </label>
+                </div>
+              </section>
+            )}
 
             <div className={actionRowClass}>
               <button className={primaryButtonClass} type="submit" disabled={busy}>

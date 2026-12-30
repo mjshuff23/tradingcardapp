@@ -28,6 +28,7 @@ export type CardSortBy =
   | 'updatedAt';
 
 export type AuthUser = {
+  isDemo: boolean;
   id: string;
   username: string;
   email: string;
@@ -35,6 +36,7 @@ export type AuthUser = {
 };
 
 export type AuthSession = {
+  demoLoginAvailable?: boolean;
   authenticated: boolean;
   user: AuthUser | null;
 };
@@ -390,6 +392,10 @@ export async function login(payload: {
     },
     body: JSON.stringify(payload),
   }));
+}
+
+export async function loginDemo() {
+  return normalizeSession(await request<AuthSession>('/auth/demo', { method: 'POST' }));
 }
 
 export async function logout(): Promise<AuthSession> {

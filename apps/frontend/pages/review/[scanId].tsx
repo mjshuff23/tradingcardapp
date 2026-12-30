@@ -141,7 +141,7 @@ export default function ReviewScanPage() {
         <PageHeader
           eyebrow="Scan Review"
           title={`Review scan ${scanId ?? '...'}`}
-          description="Inspect OCR, compare evidence, and confirm the best candidate into your private inventory."
+          description="Check the OCR text and compare catalog matches before you save."
           actions={
             <div className={actionRowClass}>
               <StatusPill label={scan ? formatScanStatus(scan.status) : 'Loading'} tone={statusTone} />

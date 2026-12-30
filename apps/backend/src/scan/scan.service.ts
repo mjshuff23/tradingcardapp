@@ -7,6 +7,7 @@ import {
 } from "@nestjs/common";
 import sharp from "sharp";
 import { CollectionStatus, Prisma } from "../prisma/client";
+import { DEFAULT_LOCAL_USER } from "../common/catalog-normalization.util";
 import { buildCardKey } from "../common/card-key.util";
 import { StructuredCardHints } from "../common/card-hints.util";
 import {
@@ -359,6 +360,14 @@ export class ScanService {
   }
 
   async confirmScan(scanId: number, userId: string, dto: ConfirmScanDto) {
+    const demo = userId === DEFAULT_LOCAL_USER.id;
+    if (
+      demo &&
+      (dto.promoteToCanonical ||
+        dto.collectionStatus === CollectionStatus.WANTED)
+    ) {
+      throw new BadRequestException("Demo scans can only add owned copies.");
+    }
     const scanJob = await this.prisma.scanJob.findFirst({
       where: { id: scanId, userId },
       include: { candidates: true },
@@ -422,9 +431,11 @@ export class ScanService {
       if (!claim.count)
         throw new ConflictException("Scan is no longer awaiting review.");
       const { cardDefinition } =
-        await this.catalogIndexService.upsertCatalogNodes(merged, tx);
+        await this.catalogIndexService.upsertCatalogNodes(merged, tx, {
+          preserveExisting: demo,
+        });
 
-      if (dto.enrichment) {
+      if (!demo && dto.enrichment) {
         const currentMetadata =
           cardDefinition.metadata &&
           typeof cardDefinition.metadata === "object" &&

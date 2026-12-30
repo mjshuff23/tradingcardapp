@@ -2,6 +2,9 @@ import { ApiProperty } from "@nestjs/swagger";
 
 export class AuthUserDto {
   @ApiProperty()
+  isDemo!: boolean;
+
+  @ApiProperty()
   id!: string;
 
   @ApiProperty()

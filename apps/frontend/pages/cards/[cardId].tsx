@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { AppShell } from '../../components/AppShell';
+import { CardOrigin } from '../../components/CardOrigin';
 import { CardImage } from '../../components/CardImage';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusPill } from '../../components/StatusPill';
@@ -249,7 +250,8 @@ function subcategoryOptions(taxonomy: CardTaxonomy | null, category: string | nu
 
 export default function CardDetailPage() {
   const router = useRouter();
-  const { authenticated, loading: authLoading } = useAuth();
+  const { authenticated: signedIn, loading: authLoading, user } = useAuth();
+  const authenticated = signedIn && !user?.isDemo;
   const cardId = useMemo(() => {
     const raw = router.query.cardId;
     if (!raw) {
@@ -508,7 +510,7 @@ export default function CardDetailPage() {
               <Link className={ghostButtonClass} href="/binder">
                 Back to binder
               </Link>
-              {!authLoading && !authenticated ? (
+              {!authLoading && !signedIn ? (
                 <Link className={primaryButtonClass} href="/login">
                   Log in to edit
                 </Link>
@@ -539,6 +541,7 @@ export default function CardDetailPage() {
                         : 'No confidence'
                     }
                   />
+                  <CardOrigin card={card} />
                   <StatusPill label={`Image ${card.imageSource.toLowerCase()}`} />
                 </div>
 
@@ -679,7 +682,7 @@ export default function CardDetailPage() {
                 />
               ) : null}
 
-              {!authenticated ? (
+              {!signedIn ? (
                 <section
                   className={cn(
                     surfaceClass,

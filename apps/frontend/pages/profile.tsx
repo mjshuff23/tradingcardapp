@@ -84,6 +84,7 @@ export default function ProfilePage() {
           }
         />
 
+        {user?.isDemo ? <p>Log out of the demo to manage a personal profile.</p> : null}
         {!loading && !authenticated ? (
           <section className={cn(surfaceClass, 'p-6 sm:p-8')}>
             <h2 className={surfaceTitleClass}>Sign in to manage your profile</h2>
@@ -104,7 +105,7 @@ export default function ProfilePage() {
         {message ? <p className={messageClass('success')}>{message}</p> : null}
         {error ? <p className={messageClass('error')}>{error}</p> : null}
 
-        {authenticated && user ? (
+        {authenticated && user && !user.isDemo ? (
           <section
             className={cn(
               surfaceClass,

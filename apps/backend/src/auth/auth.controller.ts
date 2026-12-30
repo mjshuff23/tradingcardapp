@@ -4,6 +4,8 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
+  ConflictException,
   Post,
   Res,
   UploadedFile,
@@ -29,7 +31,7 @@ import { User } from "../prisma/client";
 import { CurrentUser } from "./current-user.decorator";
 import { AUTH_COOKIE_NAME } from "./auth.constants";
 import { AuthService } from "./auth.service";
-import { RequireSessionGuard } from "./require-session.guard";
+import { AllowDemo, RequireSessionGuard } from "./require-session.guard";
 import { SessionGuard } from "./session.guard";
 import { AuthSessionDto } from "./dto/auth-session.dto";
 import { LoginDto } from "./dto/login.dto";
@@ -45,6 +47,7 @@ export class AuthController {
   @ApiOkResponse({ type: AuthSessionDto })
   async me(@CurrentUser() user: User | null): Promise<AuthSessionDto> {
     return {
+      demoLoginAvailable: !user && this.authService.demoLoginAvailable(),
       authenticated: Boolean(user),
       user: user ? this.authService.toAuthUserDto(user) : null,
     };
@@ -58,7 +61,31 @@ export class AuthController {
     @Body() dto: SignupDto,
     @Res({ passthrough: true }) response: Response,
   ): Promise<AuthSessionDto> {
-    const user = await this.authService.signup(dto);
+    return this.startSession(await this.authService.signup(dto), response);
+  }
+
+  @UseGuards(SessionGuard)
+  @Post("demo")
+  @ApiCreatedResponse({ type: AuthSessionDto })
+  @ApiConflictResponse({ description: "Already signed in." })
+  @ApiNotFoundResponse({ description: "Local demo unavailable." })
+  async demo(
+    @Headers("origin") origin: string | undefined,
+    @CurrentUser() current: User | null,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<AuthSessionDto> {
+    if (current)
+      throw new ConflictException("Already signed in. Refresh the page.");
+    return this.startSession(
+      await this.authService.demoLogin(origin),
+      response,
+    );
+  }
+
+  private async startSession(
+    user: User,
+    response: Response,
+  ): Promise<AuthSessionDto> {
     const session = await this.authService.createSession(user.id);
     this.authService.writeSessionCookie(
       response,
@@ -80,22 +107,12 @@ export class AuthController {
     @Body() dto: LoginDto,
     @Res({ passthrough: true }) response: Response,
   ): Promise<AuthSessionDto> {
-    const user = await this.authService.login(dto);
-    const session = await this.authService.createSession(user.id);
-    this.authService.writeSessionCookie(
-      response,
-      session.sessionToken,
-      session.expiresAt,
-    );
-
-    return {
-      authenticated: true,
-      user: this.authService.toAuthUserDto(user),
-    };
+    return this.startSession(await this.authService.login(dto), response);
   }
 
   @UseGuards(RequireSessionGuard)
   @ApiCookieAuth()
+  @AllowDemo(true)
   @Post("logout")
   @ApiOkResponse({ type: AuthSessionDto })
   async logout(
@@ -109,6 +126,7 @@ export class AuthController {
     this.authService.clearSessionCookie(response);
 
     return {
+      demoLoginAvailable: this.authService.demoLoginAvailable(),
       authenticated: false,
       user: null,
     };

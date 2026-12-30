@@ -17,12 +17,14 @@ The demo uses the 50-card 1996 Upper Deck SPx basketball base set. The [Card Ima
 
 Only the explicit `npm run demo:fetch-spx` download step uses the public gallery. It caches files under the ignored `.demo/spx` directory. The manifest pins each reviewed JPEG by SHA-256. Keep the images local and check permission before any public distribution. The seed uses the existing shared front thumbnail and a guest copy's back image. It preserves signed-in collections. Use a fresh project if upgrading from the older synthetic benchmark so its test definitions stay out of the scan candidates.
 
+The isolated launcher enables **Demo login** at `http://localhost:3000`. It signs you into the shared guest binder with permission to scan and save new copies. Anyone using this local demo can see saved photos and notes, even after logout. Use a personal account for private scans. Demo sessions cannot edit existing cards, import CSVs, or replace catalog photos.
+
 ## One-minute walkthrough
 
 1. Open the guest [photo view](http://localhost:3000/binder). Search Jordan and open #8 to show the front and back. Inventory view keeps the adjustable columns and filters.
-2. Sign into a disposable account. On Scan, choose `.demo/spx/008A.jpg` as the front and `.demo/spx/008B.jpg` as the back. To try a different card, use its three-digit number with the same suffixes.
+2. Select **Scan as demo**. Choose `.demo/spx/008A.jpg` as the front and `.demo/spx/008B.jpg` as the back. To try a different card, use its three-digit number with the same suffixes.
 3. Compare the OCR output with the local catalog match and its shared photo. The back gives Tesseract readable text. No external lookup runs during the scan. A match on a gallery scan does not measure accuracy on phone photos.
-4. Continue to finalize, add notes, keep images and save as Owned. Search Jordan in the signed-in binder and refresh. Each new scan can represent a separate physical copy.
+4. Continue to finalize, keep the images and save. Log out and search Jordan in the guest binder. The gallery copy carries the **Example** label and the new copy carries **Original scan**. The label indicates how a copy entered the binder and makes no claim about authenticity.
 
 ## Repeatable checks
 

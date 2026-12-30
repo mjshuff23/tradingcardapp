@@ -18,6 +18,7 @@ import {
 type AuthContextValue = {
   user: AuthUser | null;
   authenticated: boolean;
+  demoLoginAvailable: boolean;
   loading: boolean;
   refresh: () => Promise<AuthSession>;
   login: (payload: { email: string; password: string }) => Promise<AuthSession>;
@@ -50,6 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       user: session.user,
       authenticated: session.authenticated,
+      demoLoginAvailable: session.demoLoginAvailable === true,
       loading,
       refresh,
       login: async (payload) => {
@@ -63,8 +65,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return nextSession;
       },
       logout: async () => {
-        await logoutRequest();
-        setSession({ authenticated: false, user: null });
+        setSession(await logoutRequest());
       },
     }),
     [loading, session],

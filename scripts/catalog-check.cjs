@@ -89,7 +89,7 @@ async function run() {
             },
           });
         }
-        const where = { userId, cardDefinitionId: d.id };
+        const where = { userId, cardDefinitionId: d.id, scanJobId: null };
         const existing = await db.userCard.findFirst({ where });
         if (
           existing &&

@@ -98,15 +98,28 @@ async function integration() {
       ),
     );
     assert.equal(guest.items.length, 10);
-    const binder = await ok(
-      await a.get(
-        api + "/cards?pageSize=100&sortBy=cardNumber&sortDirection=asc",
-      ),
-    );
     const manifest = require("./spx-1996.json");
-    assert.equal(binder.pagination.total, 50);
+    const examples = [];
+    for (let page = 1; ; page++) {
+      const binder = await ok(
+        await a.get(
+          api +
+            "/cards?pageSize=100&sortBy=cardNumber&sortDirection=asc&page=" +
+            page,
+        ),
+      );
+      examples.push(
+        ...binder.items.filter(
+          (card) =>
+            card.record.scanJobId === null &&
+            card.definition.metadata?.imageSource,
+        ),
+      );
+      if (page >= binder.pagination.totalPages) break;
+    }
+    assert.equal(examples.length, manifest.length);
     const unique = new Set();
-    for (const [i, card] of binder.items.entries()) {
+    for (const [i, card] of examples.entries()) {
       const expected = manifest[i];
       assert.equal(card.definition.player, expected.player);
       assert.equal(card.definition.cardNumber, expected.number);
@@ -137,9 +150,41 @@ async function integration() {
         ).headers()
       ),
     );
+    const demoLogin = () =>
+      a.post(api + "/auth/demo", { headers: { Origin: web } });
+    assert.equal(
+      (
+        await a.post(api + "/auth/demo", {
+          headers: { Origin: "https://example.com" },
+        })
+      ).status(),
+      404,
+    );
+    assert.equal((await ok(await demoLogin())).user.isDemo, true);
+    assert.equal(
+      (
+        await a.patch(api + "/cards/" + examples[0].id, {
+          data: { notes: "blocked" },
+        })
+      ).status(),
+      403,
+    );
+    assert.equal((await a.post(api + "/import/cards/csv")).status(), 403);
+    assert.equal(
+      (
+        await a.post(api + "/scans/2147483647/confirm", {
+          data: { promoteToCanonical: true },
+        })
+      ).status(),
+      400,
+    );
+    await ok(await a.post(api + "/auth/logout"));
+    assert.equal((await a.post(api + "/scans")).status(), 401);
     const { user } = await ok(
       await a.post(api + "/auth/signup", { data: account() }),
     );
+    assert.equal((await demoLogin()).status(), 409);
+    assert.equal((await ok(await a.get(api + "/auth/me"))).user.id, user.id);
     await ok(await b.post(api + "/auth/signup", { data: account() }));
     assert.equal(
       (
@@ -299,7 +344,7 @@ async function browserCheck() {
     await page.goto(web + "/binder");
     const photos = page.locator('section[aria-label="Card photos"] img');
     await photos.nth(49).waitFor({ state: "attached" });
-    assert.equal(await photos.count(), 50);
+    assert((await photos.count()) >= 50);
     await page.waitForLoadState("networkidle");
     await photos.first().evaluate((el) => el.decode());
     await shot("spx-binder");
@@ -313,19 +358,52 @@ async function browserCheck() {
     await page.getByRole("button", { name: "Inventory view" }).click();
     await page.locator("article img[alt$=thumbnail]").first().waitFor();
     await page.setViewportSize({ width: 1440, height: 960 });
-    assert.equal(await page.locator("tbody img[alt$=thumbnail]").count(), 50);
+    assert((await page.locator("tbody img[alt$=thumbnail]").count()) >= 50);
     await page.getByRole("button", { name: "Photo view" }).click();
     await page.locator("#binder-search").fill("Jordan");
     await page.locator("#binder-search").press("Enter");
-    await photos.nth(1).waitFor({ state: "detached" });
-    await page.getByAltText("1996 · Michael Jordan thumbnail").click();
+    await page.waitForLoadState("networkidle");
+    await page
+      .locator('section[aria-label="Card photos"] a')
+      .filter({ hasText: "Example" })
+      .getByAltText("1996 · Michael Jordan thumbnail")
+      .click();
     await page
       .getByAltText("1996 · Michael Jordan back")
       .evaluate((el) => el.decode());
     await page.waitForLoadState("networkidle");
     await shot("spx-detail");
+    await page.goto(web + "/scan");
+    const startDemo = page.getByRole("button", { name: "Scan as demo" });
+    await startDemo.waitFor();
+    await shot("demo-entry");
+    await startDemo.click();
+    await page.getByText("Image upload", { exact: true }).waitFor();
+    assert.equal(
+      (await ok(await client.get(api + "/auth/me"))).user.isDemo,
+      true,
+    );
+    await page.reload();
+    await page.getByText("Demo session", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Log out" }).click();
+    await startDemo.waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await shot("demo-entry-mobile");
+    await page.goto(web + "/login");
+    await page.getByRole("button", { name: "Demo login" }).click();
+    await page.waitForURL(web + "/scan");
+    await page.getByText("Image upload", { exact: true }).waitFor();
+    assert(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    await shot("demo-scanner-mobile");
+    await page.getByRole("button", { name: "Log out" }).click();
+    await startDemo.waitFor();
+    await page.setViewportSize({ width: 1440, height: 960 });
     await page.goto(web + "/signup");
-    await page.getByText("Demo collection", { exact: true }).first().waitFor();
+    await page.getByRole("button", { name: "Demo login" }).waitFor();
     await page.fill("#username", who.username);
     await page.fill("#email", who.email);
     await page.fill("#password", who.password);
@@ -337,7 +415,7 @@ async function browserCheck() {
     assert(cookie?.httpOnly && cookie.secure && cookie.sameSite === "Lax");
     assert(Math.abs(cookie.expires - Date.now() / 1000 - 30 * 86400) < 60);
     await page.getByRole("button", { name: "Log out" }).click();
-    await page.getByText("Demo collection", { exact: true }).first().waitFor();
+    await page.getByRole("button", { name: "Demo login" }).waitFor();
     assert.equal(
       (await ok(await client.get(api + "/auth/me"))).authenticated,
       false,

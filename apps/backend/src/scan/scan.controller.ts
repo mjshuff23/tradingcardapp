@@ -26,7 +26,7 @@ import {
 } from "@nestjs/swagger";
 import { Response } from "express";
 import { CurrentUser } from "../auth/current-user.decorator";
-import { RequireSessionGuard } from "../auth/require-session.guard";
+import { AllowDemo, RequireSessionGuard } from "../auth/require-session.guard";
 import { UploadedFileFields } from "../common/uploaded-file.type";
 import { User } from "../prisma/client";
 import { ConfirmScanDto } from "./dto/confirm-scan.dto";
@@ -45,6 +45,7 @@ import { ScanService } from "./scan.service";
 @ApiTags("Scans")
 @ApiCookieAuth()
 @UseGuards(RequireSessionGuard)
+@AllowDemo(true)
 @Controller("scans")
 export class ScanController {
   constructor(

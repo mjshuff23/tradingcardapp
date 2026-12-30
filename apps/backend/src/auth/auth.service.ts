@@ -24,6 +24,23 @@ export class AuthService {
     private readonly storageService: StorageService,
   ) {}
 
+  // Only scripts/demo.cjs starts a loopback server with the isolated demo database.
+  demoLoginAvailable() {
+    return (
+      process.env.LOCAL_ONLY === "true" &&
+      process.env.HOST === "127.0.0.1" &&
+      /^tca_demo_[a-z0-9]+:backend$/.test(process.env.TCA_INSTANCE ?? "") &&
+      process.env.DATABASE_URL?.endsWith("@127.0.0.1:5433/tca_demo") === true
+    );
+  }
+
+  async demoLogin(origin: string | undefined) {
+    if (!this.demoLoginAvailable() || origin !== "http://localhost:3000") {
+      throw new NotFoundException("Local demo unavailable.");
+    }
+    return this.ensureDemoUser();
+  }
+
   async signup(dto: SignupDto) {
     const existing = await this.prisma.user.findFirst({
       where: {
@@ -99,6 +116,12 @@ export class AuthService {
       return null;
     }
 
+    if (
+      session.user.id === DEFAULT_LOCAL_USER.id &&
+      !this.demoLoginAvailable()
+    ) {
+      return null;
+    }
     return session.user;
   }
 
@@ -126,6 +149,7 @@ export class AuthService {
   toAuthUserDto(user: User): AuthUserDto {
     return {
       id: user.id,
+      isDemo: user.id === DEFAULT_LOCAL_USER.id,
       username: user.username,
       email: user.email,
       pfpUrl: this.resolveProfileImageUrl(user),

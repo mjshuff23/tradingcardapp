@@ -1,7 +1,9 @@
 import Head from 'next/head';
 import Link from 'next/link';
 import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
+import { ScanAction } from '../components/ScanAction';
 import { AppShell } from '../components/AppShell';
+import { CardOrigin } from '../components/CardOrigin';
 import { CardImage } from '../components/CardImage';
 import { PageHeader } from '../components/PageHeader';
 import { StatusPill } from '../components/StatusPill';
@@ -25,7 +27,6 @@ import {
   inputClass,
   messageClass,
   pageStackClass,
-  primaryButtonClass,
   secondaryButtonClass,
   sectionHeaderClass,
   softSurfaceClass,
@@ -368,18 +369,19 @@ export default function BinderPage() {
 }
 
 function Binder({ preferenceKey }: { preferenceKey: string | null }) {
-  const { authenticated, loading } = useAuth();
+  const { authenticated: signedIn, loading, user } = useAuth();
+  const personalBinder = signedIn && !user?.isDemo;
   const [stored] = useState(() => preferenceKey ? readBinderPreferences(preferenceKey) : null);
   const [initialQuery] = useState<BinderQueryState>({
     q: '',
     queryMode: 'text',
     filter: 'ALL',
-    sortBy: stored?.sortBy ?? (authenticated ? 'updatedAt' : 'cardNumber'),
-    sortDirection: stored?.sortDirection ?? (authenticated ? 'desc' : 'asc'),
+    sortBy: stored?.sortBy ?? (personalBinder ? 'updatedAt' : 'cardNumber'),
+    sortDirection: stored?.sortDirection ?? (personalBinder ? 'desc' : 'asc'),
   });
   const [queryState, setQueryState] = useState(initialQuery);
   const [visibleColumns, setVisibleColumns] = useState(() => sanitizeVisibleColumns(stored?.visibleColumns));
-  const [showPhotos, setShowPhotos] = useState(!authenticated);
+  const [showPhotos, setShowPhotos] = useState(!personalBinder);
   const [cards, setCards] = useState<CardListItem[]>([]);
   const [busy, setBusy] = useState(Boolean(preferenceKey));
   const [error, setError] = useState<string | null>(null);
@@ -563,6 +565,7 @@ function Binder({ preferenceKey }: { preferenceKey: string | null }) {
             <p className="mt-2 text-sm leading-6 text-[var(--text-soft)]">
               {buildInventoryFacts(card).join(' · ') || 'Catalog metadata still filling in.'}
             </p>
+            <CardOrigin card={card} />
             {card.record.notes ? (
               <p className="mt-2 text-xs leading-5 text-[var(--muted)]">{card.record.notes}</p>
             ) : null}
@@ -738,7 +741,7 @@ function Binder({ preferenceKey }: { preferenceKey: string | null }) {
             className="inline-flex items-center rounded-full border border-[var(--border)] px-4 py-2 text-sm font-medium text-[var(--text-soft)] hover:border-[var(--border-strong)] hover:text-[var(--text)]"
             href={`/cards/${card.id}`}
           >
-            {authenticated ? 'Open editor' : 'View detail'}
+            {personalBinder ? 'Open editor' : 'View detail'}
           </Link>
         ),
       },
@@ -842,7 +845,7 @@ function Binder({ preferenceKey }: { preferenceKey: string | null }) {
           <div className={cn(sectionHeaderClass, 'sm:items-center')}>
             <div>
               <p className="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-[var(--accent-strong)]">
-                {authenticated ? 'My binder' : 'Demo binder'} · {total} {total === 1 ? 'card' : 'cards'}
+                {personalBinder ? 'My binder' : 'Demo binder'} · {total} {total === 1 ? 'card' : 'cards'}
               </p>
               <h1 className="text-3xl font-semibold tracking-[-0.05em] text-[var(--text)] [font-family:var(--font-display)] sm:text-5xl">
                 {setTitle || 'Card gallery'}
@@ -852,9 +855,7 @@ function Binder({ preferenceKey }: { preferenceKey: string | null }) {
               <button className={secondaryButtonClass} type="button" onClick={() => setShowPhotos(false)}>
                 Inventory view
               </button>
-              <Link className={primaryButtonClass} href={authenticated ? '/scan' : '/login'}>
-                {authenticated ? 'Scan a card' : 'Log in to scan'}
-              </Link>
+              <ScanAction />
             </div>
           </div>
           <form className="flex items-center gap-3" onSubmit={handleSearch}>
@@ -893,6 +894,7 @@ function Binder({ preferenceKey }: { preferenceKey: string | null }) {
                     {setTitle ? card.definition.name : card.title}
                   </span>
                 </div>
+                <div className="mt-2"><CardOrigin card={card} /></div>
               </Link>
             ))}
           </section>
@@ -914,21 +916,19 @@ function Binder({ preferenceKey }: { preferenceKey: string | null }) {
           description="Search by player, set or card number. Select a column heading to sort your collection."
           actions={
             <div className={actionRowClass}>
-              <Link className={primaryButtonClass} href={authenticated ? '/scan' : '/login'}>
-                {authenticated ? 'Scan a card' : 'Log in to scan'}
-              </Link>
+              <ScanAction />
               <button className={secondaryButtonClass} type="button" onClick={() => setShowPhotos(true)}>
                 Photo view
               </button>
               <StatusPill
                 label={
-                  authenticated
+                  personalBinder
                     ? 'Private inventory'
                     : loading
                       ? 'Checking session'
                       : 'Demo inventory'
                 }
-                tone={authenticated ? 'success' : 'accent'}
+                tone={personalBinder ? 'success' : 'accent'}
               />
             </div>
           }
@@ -1052,7 +1052,7 @@ function Binder({ preferenceKey }: { preferenceKey: string | null }) {
               </p>
             </div>
 
-            {authenticated ? (
+            {personalBinder ? (
               <label className={secondaryButtonClass}>
                 <input
                   className={hiddenFileInputClass}
@@ -1064,6 +1064,8 @@ function Binder({ preferenceKey }: { preferenceKey: string | null }) {
                 />
                 {csvBusy ? 'Importing...' : 'Import CSV'}
               </label>
+            ) : user?.isDemo ? (
+              <p className={finePrintClass}>CSV import requires a personal account.</p>
             ) : (
               <div className="rounded-full border border-[var(--border)] bg-[var(--surface-soft)] px-4 py-2 text-sm text-[var(--text-soft)]">
                 Guest mode is browse-only.{' '}
@@ -1201,6 +1203,7 @@ function Binder({ preferenceKey }: { preferenceKey: string | null }) {
                       <h3 className="text-lg font-semibold tracking-[-0.04em] text-[var(--text)] [font-family:var(--font-display)]">
                         <Link href={`/cards/${card.id}`}>{card.title}</Link>
                       </h3>
+                      <CardOrigin card={card} />
                       <p className="mt-2 text-sm leading-6 text-[var(--text-soft)]">
                         {facts.join(' · ') || 'Metadata still filling in.'}
                       </p>
@@ -1300,7 +1303,7 @@ function Binder({ preferenceKey }: { preferenceKey: string | null }) {
 
                   <div className={cn(actionRowClass, 'mt-4')}>
                     <Link className={secondaryButtonClass} href={`/cards/${card.id}`}>
-                      {authenticated ? 'Open editor' : 'View detail'}
+                      {personalBinder ? 'Open editor' : 'View detail'}
                     </Link>
                   </div>
                 </article>
