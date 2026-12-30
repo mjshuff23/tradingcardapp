@@ -1,0 +1,53 @@
+apps/backend/Dockerfile.railway
+  s_eba19bad2585c8::t_c0225421ea99b4 1-12
+apps/backend/prisma/migrations/20261230220000_hosted_demo_session/migration.sql
+  s_eba19bad2585c8::t_54a203402e30b7 1
+apps/backend/prisma/schema.prisma
+  s_eba19bad2585c8::t_ba38f928be64b9 174
+apps/backend/src/auth/auth.service.ts
+  s_eba19bad2585c8::t_a2ea8e73972500 1,29,39-42
+apps/backend/src/auth/authenticated-request.type.ts
+  s_eba19bad2585c8::t_dc12fc44b1a910 6
+apps/backend/src/common/runtime.ts
+  s_eba19bad2585c8::t_ec4f990465d27a 3-20
+apps/backend/src/lookup/lookup.service.ts
+  s_eba19bad2585c8::t_945a207ae32f13 243
+apps/backend/src/ocr/ocr.service.ts
+  s_eba19bad2585c8::t_26a94ce8509557 502
+apps/backend/src/scan/hosted-scan.guard.ts
+  s_eba19bad2585c8::t_e50587f6836da3 1-65
+apps/backend/src/scan/scan.controller.ts
+  s_eba19bad2585c8::t_e8c3e15f8003db 11,31-32,53,88,94
+apps/backend/src/scan/scan.service.ts
+  s_eba19bad2585c8::t_7670bf89fdb46f 166,193,268
+apps/backend/test/hosted-demo.spec.ts
+  s_eba19bad2585c8::t_760a05a2ffb123 1-113
+apps/frontend/Dockerfile.railway
+  s_eba19bad2585c8::t_3b40bd733ddb0e 1-15
+apps/frontend/components/AppShell.tsx
+  s_eba19bad2585c8::t_01e261caa9504a 55
+apps/frontend/next.config.js
+  s_eba19bad2585c8::t_13ffb7f75be7a1 5-14
+apps/frontend/pages/scan.tsx
+  s_eba19bad2585c8::t_34e42cbfe0372b 145
+infra/railway/README.md
+  s_eba19bad2585c8::t_86fe8007b65da7 1-28
+infra/railway/stage.sh
+  s_eba19bad2585c8::t_8b8e654019bedf 1-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0322a7ebe8113722537115c0f015766896239c25",
+  "prompts": {},
+  "sessions": {
+    "s_eba19bad2585c8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c47e-8fa8-77f1-8341-d3955dd40d71",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Michael Shuff <mjshuff23@gmail.com>"
+    }
+  }
+}
