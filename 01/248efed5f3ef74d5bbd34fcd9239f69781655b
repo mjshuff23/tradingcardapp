@@ -1,0 +1,59 @@
+.dockerignore
+  s_eba19bad2585c8::t_8e793058fc6093 14-15
+apps/backend/.env.example
+  s_eba19bad2585c8::t_09bda20f504260 8-9
+apps/backend/Dockerfile
+  s_eba19bad2585c8::t_a549c91fa81702 11-14
+apps/backend/README.md
+  s_eba19bad2585c8::t_99b2e1f576adff 104,215
+apps/backend/src/catalog/catalog.service.ts
+  s_eba19bad2585c8::t_3137c341364bc4 128-133
+apps/backend/src/catalog/dto/card-response.dto.ts
+  s_eba19bad2585c8::t_9cf7e9863ed362 230-240,242-244
+apps/backend/src/common/catalog-normalization.util.ts
+  s_eba19bad2585c8::t_7948a1ce37539b 135-136
+apps/backend/src/scan/scan.service.ts
+  s_eba19bad2585c8::t_c33e2767ad28dc 1493
+apps/backend/test/catalog-normalization.util.spec.ts
+  s_eba19bad2585c8::t_10602390e14fb5 6,11-20
+apps/backend/test/catalog.service.spec.ts
+  s_eba19bad2585c8::t_f872baab16ef0d 284-340
+apps/backend/test/review-boundaries.spec.ts
+  s_eba19bad2585c8::t_f29d1a87bef631 1,40-48,68,73-131,148-150
+apps/frontend/Dockerfile
+  s_eba19bad2585c8::t_010fe1c9948ac2 11-14
+apps/frontend/lib/api.ts
+  s_eba19bad2585c8::t_9baa77e981d8a0 548
+apps/frontend/pages/binder.tsx
+  s_eba19bad2585c8::t_7c340cc89f6865 394,433,1054-1056
+apps/frontend/pages/review/[scanId].tsx
+  s_eba19bad2585c8::t_c9c539d248309e 85-86,129-130,280-281,328-330,352,412,414,432-441
+docker-compose.yml
+  s_eba19bad2585c8::t_5b2703273d83d7 42-44,88-90
+package.json
+  s_eba19bad2585c8::t_dceb24d21188b2 38
+scripts/browser.cjs
+  s_eba19bad2585c8::t_facddf832bedaa 75-77,333-339,373-388,390-407,409-417,556-560,669-670,672-676,722-730
+scripts/dependencies.cjs
+  s_eba19bad2585c8::t_a01b99322ec40e 2-4,13-22
+scripts/offline.test.cjs
+  s_eba19bad2585c8::t_817603fe60e750 1-46
+scripts/scan-transaction-check.cjs
+  s_eba19bad2585c8::t_43fda71d8215d2 59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "01248efed5f3ef74d5bbd34fcd9239f69781655b",
+  "prompts": {},
+  "sessions": {
+    "s_eba19bad2585c8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c47e-8fa8-77f1-8341-d3955dd40d71",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Michael Shuff <mjshuff23@gmail.com>"
+    }
+  }
+}
