@@ -1,0 +1,60 @@
+scripts/spx-1996.json
+  s_eba19bad2585c8::t_db539e608f7d6a 1-302
+scripts/catalog-check.cjs
+  s_eba19bad2585c8::t_6ac329b7666479 43-46,56,58-59,65,70-71,73-78,85-88,93-98,103,105
+  s_eba19bad2585c8::t_db539e608f7d6a 23,42,47-49,55,68,72,79-84,89,91-92,99-102,104,106-108,110,135
+apps/frontend/lib/api.ts
+  s_eba19bad2585c8::t_6ac329b7666479 52
+  s_eba19bad2585c8::t_3b01083c369dca 483,500-501
+  s_eba19bad2585c8::t_cfeb31998c69cf 502-503
+apps/backend/src/scan/scan.controller.ts
+  s_eba19bad2585c8::t_6ac329b7666479 122-142
+LOCAL-AUDIT.md
+  s_eba19bad2585c8::t_0c43ad20479ee6 11,14-19,22-25,39
+  s_eba19bad2585c8::t_a5ae497850a9ed 9
+scripts/spx.cjs
+  s_eba19bad2585c8::t_db539e608f7d6a 2-12,16-18,24-25
+  s_eba19bad2585c8::t_6ac329b7666479 1,13-15,19-23,26
+apps/frontend/pages/binder.tsx
+  s_eba19bad2585c8::t_3b01083c369dca 377-378,382,416,545,830-903,913-914,920-922,1163-1166
+apps/frontend/pages/review/[scanId].tsx
+  s_eba19bad2585c8::t_6ac329b7666479 263-265,288-290
+scripts/fetch-spx.cjs
+  s_eba19bad2585c8::t_6ac329b7666479 5,11,14,18-27,34-37
+  s_eba19bad2585c8::t_db539e608f7d6a 1,6-10,13,15-16,31
+  s_eba19bad2585c8::t_7001b83a3294a0 2-4,12,17,28-30,32-33
+package.json
+  s_eba19bad2585c8::t_db539e608f7d6a 41
+apps/backend/src/scan/scan.service.ts
+  s_eba19bad2585c8::t_6ac329b7666479 42-49,222-230,242-246,295-310
+  s_eba19bad2585c8::t_67bf88ddd046b1 311-312
+scripts/browser.cjs
+  s_eba19bad2585c8::t_87dfc33e0785eb 19-20,41-42,63-66,101-129,168-170,202,213,225,299,305-312,315,380-382,399,402
+  s_eba19bad2585c8::t_0c43ad20479ee6 300-304,313-314,316-326
+apps/backend/src/catalog/catalog.service.ts
+  s_eba19bad2585c8::t_3b01083c369dca 769
+apps/frontend/components/CardImage.tsx
+  s_eba19bad2585c8::t_3b01083c369dca 11,13,16-17,19,23-27,35,38-40
+README.md
+  s_eba19bad2585c8::t_0c43ad20479ee6 22
+apps/backend/src/scan/dto/scan-response.dto.ts
+  s_eba19bad2585c8::t_6ac329b7666479 25-27
+apps/frontend/pages/cards/[cardId].tsx
+  s_eba19bad2585c8::t_2539f17232e6b6 716,771-774,797-798
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "06fb009ca63847d4fde92c1b0bc97b96aed522b0",
+  "prompts": {},
+  "sessions": {
+    "s_eba19bad2585c8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c47e-8fa8-77f1-8341-d3955dd40d71",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Michael Shuff <mjshuff23@gmail.com>"
+    }
+  }
+}
