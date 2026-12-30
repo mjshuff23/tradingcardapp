@@ -57,6 +57,8 @@ for (const k of [
   "GOOGLE_APPLICATION_CREDENTIALS",
   "GOOGLE_CLOUD_PROJECT",
   "TAVILY_API_KEY",
+  "GOOGLE_VISION_API_KEY",
+  "CARD_DISCOVERY",
   "OPENAI_API_KEY",
 ])
   check(!backend[k] && !infra[k], k);

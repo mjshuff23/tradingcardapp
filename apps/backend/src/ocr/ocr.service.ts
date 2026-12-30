@@ -177,6 +177,38 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
     const variants = await this.createImageVariants(fileBuffer);
     const attempts: OcrAttempt[] = [];
 
+    // Sparse text finds isolated serials and the copyright line that page
+    // segmentation often drops. Keep only those fields alongside the main read.
+    let identifiers = "";
+    if (sideLabel === "back") {
+      const sparse = await sharp(fileBuffer)
+        .rotate()
+        .resize({ width: 1200 })
+        .grayscale()
+        .normalize()
+        .sharpen()
+        .png()
+        .toBuffer();
+      const read = await this.runAttempt(
+        worker,
+        sparse,
+        "back:identifiers",
+        Tesseract.PSM.SPARSE_TEXT,
+      );
+      if (read) {
+        const hints = parseStructuredCardHints("", read.text);
+        identifiers = [
+          ...hints.cardNumbers.filter((n) => /^[A-Z]{1,5}-\d/.test(n)),
+          ...hints.brands,
+          hints.copyrightYear ? "©" + hints.copyrightYear : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
+      }
+    }
+    const withIdentifiers = (text: string) =>
+      [identifiers, text].filter(Boolean).join(" ");
+
     const fullPassModes: Array<{ name: string; psm: Tesseract.PSM }> = [
       { name: "auto", psm: Tesseract.PSM.AUTO },
       { name: "sparse", psm: Tesseract.PSM.SPARSE_TEXT },
@@ -193,7 +225,7 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
         if (attempt) {
           attempts.push(attempt);
           if (attempt.quality >= 0.86) {
-            return attempt.text;
+            return withIdentifiers(attempt.text);
           }
         }
       }
@@ -236,7 +268,7 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
     }
 
     if (!attempts.length) {
-      return "";
+      return identifiers;
     }
 
     const best = [...attempts].sort((a, b) => b.quality - a.quality)[0];
@@ -254,7 +286,7 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
       );
     }
 
-    return merged || best.text;
+    return withIdentifiers(merged || best.text);
   }
 
   private async runAttempt(
@@ -264,14 +296,32 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
     psm: Tesseract.PSM,
     charWhitelist?: string,
   ): Promise<OcrAttempt | null> {
-    await worker.setParameters({
+    // Pass settings with the job so concurrent scans cannot change one
+    // another's segmentation mode between setParameters and recognize.
+    const options: Partial<
+      Tesseract.RecognizeOptions & Tesseract.WorkerParams
+    > = {
       tessedit_pageseg_mode: psm,
       preserve_interword_spaces: "1",
       tessedit_char_whitelist: charWhitelist ?? "",
+    };
+    const result = await worker.recognize(image, options, {
+      text: true,
+      tsv: true,
     });
-
-    const result = await worker.recognize(image);
-    const text = this.cleanText(result.data.text);
+    let text = this.cleanText(result.data.text);
+    if (
+      label.startsWith("front:") &&
+      result.data.confidence < 55 &&
+      result.data.tsv
+    ) {
+      const words = result.data.tsv
+        .split("\n")
+        .map((row) => row.split("\t"))
+        .filter((row) => row[0] === "5" && Number(row[10]) >= 60)
+        .map((row) => row[11]);
+      text = this.cleanText(words.join(" "));
+    }
     if (!text) {
       return null;
     }
@@ -290,7 +340,7 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
   private cleanText(rawText: string): string {
     return rawText
       .replace(/[\u0000-\u001F]+/g, " ")
-      .replace(/[^\w\s\-.,/#:()]/g, " ")
+      .replace(/[^\w\s©\-.,/#:()]/g, " ")
       .replace(/\s+/g, " ")
       .trim();
   }

@@ -78,6 +78,9 @@ export class ScanCandidateDto {
 }
 
 export class ScanResponseDto {
+  @ApiPropertyOptional({ type: Object })
+  discovery?: Record<string, unknown>;
+
   @ApiProperty()
   id!: number;
 

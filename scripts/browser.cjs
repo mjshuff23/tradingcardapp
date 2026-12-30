@@ -209,6 +209,11 @@ async function integration() {
       const job = await scan(a, both);
       const url = api + "/scans/" + job.id;
       assert.equal((await b.get(url)).status(), 404);
+      const search = { data: { provider: "tavily", query: "basketball card" } };
+      assert.equal((await b.post(url + "/discover", search)).status(), 404);
+      if (!job.discovery.providers.length) {
+        assert.equal((await a.post(url + "/discover", search)).status(), 400);
+      }
       assert.equal((await b.get(url + "/image/front")).status(), 404);
       const preview = origin + job.candidates[0].catalogImageUrl;
       assert((await a.get(preview)).ok());

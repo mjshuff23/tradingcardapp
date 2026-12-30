@@ -51,6 +51,10 @@ export type ValidationHint = {
 };
 
 export type ScanCandidate = {
+  diagnostics?: {
+    reference?: { source: string };
+    ranking?: { numberBonus: number; setBonus: number };
+  };
   catalogImageUrl?: string | null;
   id: number;
   name: string;
@@ -70,7 +74,15 @@ export type ScanCandidate = {
   chosen: boolean;
 };
 
+export type DiscoveryProvider = 'tavily' | 'google_vision';
+
 export type ScanResponse = {
+  discovery?: {
+    providers: DiscoveryProvider[];
+    query: string;
+    cardNumbers: string[];
+    copyrightYear?: number;
+  };
   id: number;
   status: ScanStatus;
   sourceFilename: string | null;
@@ -422,6 +434,14 @@ export async function uploadScan(input: {
 
 export async function getScan(scanId: number): Promise<ScanResponse> {
   return normalizeScan(await request<ScanResponse>(`/scans/${scanId}`));
+}
+
+export async function discoverScan(scanId: number, provider: DiscoveryProvider, query: string) {
+  return normalizeScan(await request<ScanResponse>('/scans/' + scanId + '/discover', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(provider === 'tavily' ? { provider, query } : { provider }),
+  }));
 }
 
 export async function confirmScan(

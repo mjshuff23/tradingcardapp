@@ -9,7 +9,12 @@ import sharp from "sharp";
 import { CollectionStatus, Prisma } from "../prisma/client";
 import { DEFAULT_LOCAL_USER } from "../common/catalog-normalization.util";
 import { buildCardKey } from "../common/card-key.util";
-import { StructuredCardHints } from "../common/card-hints.util";
+import { discoveryQuery, playerFromText } from "../lookup/discovery";
+import { DiscoverScanDto } from "./dto/discover-scan.dto";
+import {
+  parseStructuredCardHints,
+  StructuredCardHints,
+} from "../common/card-hints.util";
 import {
   normalizeText,
   overlapScore,
@@ -250,8 +255,19 @@ export class ScanService {
       }),
     );
 
+    const text = scanJob.ocrText ?? "";
+    const hints = parseStructuredCardHints(text);
+    const player = scanJob.candidates.find(
+      (c) => c.player && normalizeText(text).includes(normalizeText(c.player)),
+    )?.player;
     return {
       ...scanJob,
+      discovery: {
+        providers: this.lookupService.discoveryProviders(),
+        query: discoveryQuery(text, hints, player),
+        cardNumbers: hints.cardNumbers,
+        copyrightYear: hints.copyrightYear,
+      },
       frontImageUrl: scanJob.thumbnailImageKey
         ? `/api/v1/scans/${scanId}/image/front`
         : null,
@@ -259,6 +275,104 @@ export class ScanService {
         ? `/api/v1/scans/${scanId}/image/back`
         : null,
       candidates: enrichedCandidates,
+    };
+  }
+
+  async discover(scanId: number, userId: string, dto: DiscoverScanDto) {
+    const job = await this.prisma.scanJob.findFirst({
+      where: { id: scanId, userId },
+    });
+    if (!job) throw new NotFoundException("Scan not found.");
+    if (job.status !== "NEEDS_REVIEW")
+      throw new ConflictException("This scan is no longer awaiting review.");
+    if (!this.lookupService.discoveryProviders().includes(dto.provider))
+      throw new BadRequestException("Search provider unavailable.");
+    const image =
+      dto.provider === "google_vision"
+        ? (await this.getScanImage(scanId, userId, "front")).buffer
+        : undefined;
+    const query = dto.query?.trim() ?? "";
+    const hints = await this.lookupService.discover(dto.provider, query, image);
+    const text = job.ocrText ?? "";
+    const parsed = parseStructuredCardHints(text);
+    const backLength =
+      this.parseScanJobDiagnostics(job.diagnostics)?.ocr?.backTextLength ?? 0;
+    const ranked = this.rankCandidates(
+      {
+        text,
+        backText: backLength ? text.slice(-backLength) : "",
+        hints: parsed,
+        lookup: { corpus: "", hints },
+      },
+      await this.loadCandidateReferences(),
+      { webOnly: true },
+    );
+    const web = ranked.filter(
+      (c) =>
+        c.source === "lookup_hint" &&
+        c.sourceHints.some((h) => h.source === "web_lookup"),
+    );
+    const exact = web.filter((c) => c.diagnostics.ranking.numberBonus > 0);
+    const matches = exact.length ? exact : web;
+    if (!matches.length)
+      throw new BadRequestException(
+        "No usable card matches. Try a different search. Existing candidates are unchanged.",
+      );
+
+    // Only refresh suggestions from this provider. Never change a catalog
+    // record or replace the scan's original candidates during discovery.
+    await this.prisma.$transaction(async (tx) => {
+      const claim = await tx.scanJob.updateMany({
+        where: {
+          id: scanId,
+          userId,
+          status: "NEEDS_REVIEW",
+          updatedAt: job.updatedAt,
+        },
+        data: { updatedAt: new Date() },
+      });
+      if (!claim.count)
+        throw new ConflictException(
+          "Scan changed. Refresh before searching again.",
+        );
+      await tx.scanCandidate.deleteMany({
+        where: {
+          scanJobId: scanId,
+          diagnostics: { path: ["discoveryProvider"], equals: dto.provider },
+        },
+      });
+      await tx.scanCandidate.createMany({
+        data: matches.map((c) => this.candidateData(scanId, c, dto.provider)),
+      });
+    });
+    return this.getScan(scanId, userId);
+  }
+
+  private candidateData(
+    scanId: number,
+    candidate: RankedCandidate,
+    discoveryProvider?: string,
+  ) {
+    return {
+      scanJobId: scanId,
+      name: candidate.name,
+      set: candidate.set,
+      setName: candidate.setName,
+      legacySetText: candidate.legacySetText,
+      brand: candidate.brand,
+      year: candidate.year,
+      season: candidate.season,
+      cardNumber: candidate.cardNumber,
+      player: candidate.player,
+      variant: candidate.variant,
+      sport: candidate.sport,
+      score: candidate.score,
+      validationScore: candidate.validationScore,
+      sourceHints: candidate.sourceHints as unknown as Prisma.JsonArray,
+      diagnostics: {
+        ...candidate.diagnostics,
+        ...(discoveryProvider ? { discoveryProvider } : {}),
+      } as Prisma.InputJsonValue,
     };
   }
 
@@ -693,25 +807,7 @@ export class ScanService {
         this.prisma.scanCandidate.deleteMany({ where: { scanJobId: scanId } }),
         ...candidates.map((candidate) =>
           this.prisma.scanCandidate.create({
-            data: {
-              scanJobId: scanId,
-              name: candidate.name,
-              set: candidate.set,
-              setName: candidate.setName,
-              legacySetText: candidate.legacySetText,
-              brand: candidate.brand,
-              year: candidate.year,
-              season: candidate.season,
-              cardNumber: candidate.cardNumber,
-              player: candidate.player,
-              variant: candidate.variant,
-              sport: candidate.sport,
-              score: candidate.score,
-              validationScore: candidate.validationScore,
-              sourceHints: candidate.sourceHints as unknown as Prisma.JsonArray,
-              diagnostics:
-                candidate.diagnostics as unknown as Prisma.InputJsonValue,
-            },
+            data: this.candidateData(scanId, candidate),
           }),
         ),
         this.prisma.scanJob.update({
@@ -805,6 +901,7 @@ export class ScanService {
       };
     },
     references: CandidateReference[],
+    options: { webOnly?: boolean } = {},
   ) {
     const ocrText = ocr.text;
     const backText = ocr.backText || "";
@@ -815,19 +912,28 @@ export class ScanService {
     const lookupCorpus = normalizeText(
       lookupHints.map((hint) => hint.title).join(" "),
     );
-    const lockedPlayer = this.detectLockedPlayer(
-      `${ocrText} ${backText} ${lookupCorpus}`,
-      references,
-    );
+    const lockedPlayer =
+      normalizeText(playerFromText(ocrText)) ||
+      this.detectLockedPlayer(
+        `${ocrText} ${backText} ${lookupCorpus}`,
+        references,
+      );
     const lookupDerivedReferences = this.buildLookupDerivedReferences(
       lookupHints,
       lockedPlayer,
     );
     const allReferences = this.filterReferencesForRanking(
-      this.dedupeReferencesByKey([...references, ...lookupDerivedReferences]),
+      // An explicit search must still surface new cards when many local
+      // copies would otherwise fill all eight ranking slots.
+      this.dedupeReferencesByKey(
+        options.webOnly
+          ? lookupDerivedReferences
+          : [...references, ...lookupDerivedReferences],
+      ),
     );
 
     if (!allReferences.length) {
+      if (options.webOnly) return [];
       const fallbackValidation = this.validationService.validateCandidate(
         {
           name: ocrText || "Unknown Card",
@@ -909,6 +1015,7 @@ export class ScanService {
           reference.year,
           ocr.hints.years,
           ocrText,
+          ocr.hints.copyrightYear,
         );
         const structuredReference = this.countReferenceSignals(reference) >= 2;
         const playerBonus = structuredReference
@@ -930,11 +1037,14 @@ export class ScanService {
             ? this.computeLookupBonus(searchable, lookupCorpus)
             : 0;
 
+        // Leave headroom for evidence that also matches the printed number.
+        const ceiling =
+          ocr.hints.cardNumbers.length && numberBonus <= 0 ? 0.74 : 1;
         const score = Number(
           Math.max(
             0,
             Math.min(
-              1,
+              ceiling,
               coverage * 0.33 +
                 overlap * 0.18 +
                 fuzzy * 0.15 +
@@ -955,6 +1065,7 @@ export class ScanService {
         const matchedLookupHints = this.selectLookupHintsForCandidate(
           searchable,
           lookupHints,
+          reference,
         );
         const fromDefinitionId =
           reference.metadata &&
@@ -1166,7 +1277,10 @@ export class ScanService {
     referenceYear: number | null,
     hintYears: number[],
     ocrText: string,
+    copyrightYear?: number,
   ): number {
+    if (referenceYear && copyrightYear)
+      return referenceYear === copyrightYear ? 0.22 : 0;
     if (!referenceYear) {
       return 0;
     }
@@ -1288,7 +1402,9 @@ export class ScanService {
       return 0;
     }
 
-    return cardNumbers.includes(referenceNumber) ? 0.3 : 0;
+    const key = (n: string) => normalizeText(n).replace(/ /g, "");
+    if (cardNumbers.some((n) => key(n) === key(referenceNumber))) return 0.3;
+    return cardNumbers.some((n) => /^[A-Z]+-\d/.test(n)) ? -0.25 : 0;
   }
 
   private computeLookupBonus(searchable: string, lookupCorpus: string): number {
@@ -1303,7 +1419,17 @@ export class ScanService {
   private selectLookupHintsForCandidate(
     searchable: string,
     hints: SourceHint[],
+    reference: CandidateReference,
   ): SourceHint[] {
+    if (reference.source === "lookup_hint") {
+      const meta = reference.metadata as Record<string, unknown>;
+      return hints
+        .filter(
+          (h) =>
+            h.url === meta?.lookupUrl && h.provider === meta?.lookupProvider,
+        )
+        .slice(0, 1);
+    }
     if (process.env.LOCAL_ONLY === "true" || !hints.length) {
       return [];
     }
@@ -1335,9 +1461,12 @@ export class ScanService {
     candidateId: number,
     hints: SourceHint[],
   ): Promise<SourceHint[]> {
-    if (process.env.LOCAL_ONLY === "true" || !hints.length) {
-      return [];
+    if (process.env.LOCAL_ONLY === "true") {
+      return hints
+        .filter((h) => h.source === "web_lookup" && /^https?:\/\//i.test(h.url))
+        .map((h) => ({ ...h, imageUrl: undefined }));
     }
+    if (!hints.length) return [];
 
     const uniqueUrls = Array.from(new Set(hints.map((hint) => hint.url))).slice(
       0,
@@ -1462,7 +1591,22 @@ export class ScanService {
         yearManufactured: year,
       },
     );
+    const checklist = segments[0].match(
+      /^(?:19|20)\d\d(?:-\d\d)?\s+(.+?)\s+(basketball|baseball|soccer|hockey|football) cards$/i,
+    );
+    const product = checklist?.[1];
+    const checklistSet =
+      product &&
+      normalized.fields.brand &&
+      product
+        .toLowerCase()
+        .startsWith(normalized.fields.brand.toLowerCase() + " ")
+        ? product
+            .slice(normalized.fields.brand.length + 1)
+            .replace(/'S\b/g, "'s")
+        : null;
     const setName =
+      checklistSet ??
       normalized.fields.setName ??
       this.extractLookupSet(segments, normalizedTitle);
     const brand = normalized.fields.brand ?? null;
@@ -1474,12 +1618,14 @@ export class ScanService {
     const player =
       normalized.fields.player ??
       (lockedPlayer ? this.titleCase(lockedPlayer) : null);
-    const name = this.extractLookupName(
-      segments,
-      lockedPlayer,
-      title,
-      normalized.fields.name ?? null,
-    );
+    const name =
+      (lockedPlayer ? this.titleCase(lockedPlayer) : null) ??
+      this.extractLookupName(
+        segments,
+        lockedPlayer,
+        title,
+        normalized.fields.name ?? null,
+      );
 
     if (!name) {
       return null;
@@ -1652,14 +1798,17 @@ export class ScanService {
     const map = new Map<string, CandidateReference>();
 
     for (const reference of references) {
-      const key = buildCardKey({
-        name: reference.name,
-        set: reference.setName ?? reference.legacySetText ?? reference.set,
-        year: reference.year,
-        player: reference.player,
-        variant: reference.variant,
-        sport: reference.sport,
-      });
+      const key =
+        (reference.cardNumber ?? "") +
+        "|" +
+        buildCardKey({
+          name: reference.name,
+          set: reference.setName ?? reference.legacySetText ?? reference.set,
+          year: reference.year,
+          player: reference.player,
+          variant: reference.variant,
+          sport: reference.sport,
+        });
 
       const existing = map.get(key);
       if (!existing) {
@@ -1889,7 +2038,9 @@ export class ScanService {
 
   private hasNoiseTerms(value: string, terms: string[]): boolean {
     const normalizedValue = normalizeText(value);
-    return terms.some((term) => normalizedValue.includes(term));
+    return terms.some((term) =>
+      (" " + normalizedValue + " ").includes(" " + term + " "),
+    );
   }
 
   private isKnownProfileDomain(value: string): boolean {

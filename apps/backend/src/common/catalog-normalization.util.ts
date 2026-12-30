@@ -118,7 +118,7 @@ type CardNumberToken = {
 };
 
 const CARD_NUMBER_TOKEN_PATTERN =
-  /#?[a-z]?\d{1,6}[a-z]?|\bcard\b|\bnumber\b|\bno\b\.?/gi;
+  /#?\b[a-z]{1,5}-\d{1,5}[a-z]?\b|#?[a-z]?\d{1,6}[a-z]?|\bcard\b|\bnumber\b|\bno\b\.?/gi;
 
 function cardNumberTokens(value: string): CardNumberToken[] {
   return Array.from(value.matchAll(CARD_NUMBER_TOKEN_PATTERN)).map((match) => {
@@ -133,7 +133,7 @@ function cardNumberTokens(value: string): CardNumberToken[] {
 
 function normalizeCardNumberToken(token: string): string | null {
   const withoutHash = token.startsWith("#") ? token.slice(1) : token;
-  return /^[a-z]?\d{1,6}[a-z]?$/i.test(withoutHash)
+  return /^(?:[a-z]{1,5}-|[a-z]?)\d{1,6}[a-z]?$/i.test(withoutHash)
     ? withoutHash.toUpperCase()
     : null;
 }
@@ -151,7 +151,7 @@ function findExplicitCardNumberMentions(value: string): CardNumberMention[] {
     const token = tokens[index];
     const lowerToken = token.text.toLowerCase();
 
-    if (token.text.startsWith("#")) {
+    if (token.text.startsWith("#") || /^[A-Z]{1,5}-\d/.test(token.text)) {
       const cardNumber = normalizeCardNumberToken(token.text);
       if (cardNumber) {
         mentions.push({ cardNumber, start: token.start, end: token.end });

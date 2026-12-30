@@ -213,7 +213,8 @@ Migration uses the configured target `S3_*` variables and optional `SOURCE_S3_*`
 ## Notes
 
 - OCR defaults to `tesseract` in backend (`OCR_PROVIDER=tesseract`) with fallback mode available via `OCR_PROVIDER=stub`.
-- Outside local-only mode, reverse lookup includes `duckduckgo`, and automatically layers in `google_vision` when Google Vision credentials are configured.
+- Outside local-only mode, DuckDuckGo searches text. When Google credentials are configured, Google Vision Web Detection also searches by image.
+- For the isolated demo, see [optional online discovery](LOCAL-AUDIT.md#optional-online-discovery). Review can search for missing cards using editable text with Tavily or a front preview with a Google Vision key. The default demo stays offline.
 - Scan upload supports `image` (front, required) and `backImage` (optional but recommended).
 - Matching now uses weighted scoring with structured OCR hints (`year`, `card number`, `brand`, `season`, `set`) when available.
 - CSV import supports `imageUrl`/`image_url` to fetch card images and store them in Garage/S3.

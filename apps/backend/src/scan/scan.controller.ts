@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Param,
   ParseIntPipe,
   Post,
@@ -29,6 +30,7 @@ import { CurrentUser } from "../auth/current-user.decorator";
 import { AllowDemo, RequireSessionGuard } from "../auth/require-session.guard";
 import { UploadedFileFields } from "../common/uploaded-file.type";
 import { User } from "../prisma/client";
+import { DiscoverScanDto } from "./dto/discover-scan.dto";
 import { ConfirmScanDto } from "./dto/confirm-scan.dto";
 import {
   EnrichScanCandidateRequestDto,
@@ -98,6 +100,18 @@ export class ScanController {
     @CurrentUser() user: User,
   ) {
     return this.scanService.getScan(scanId, user.id);
+  }
+
+  @Post(":scanId/discover")
+  @HttpCode(200)
+  @ApiOperation({ summary: "Search for new candidates for a pending scan" })
+  @ApiOkResponse({ type: ScanResponseDto })
+  async discover(
+    @Param("scanId", ParseIntPipe) scanId: number,
+    @CurrentUser() user: User,
+    @Body() dto: DiscoverScanDto,
+  ) {
+    return this.scanService.discover(scanId, user.id, dto);
   }
 
   @Get(":scanId/image/:side")

@@ -26,11 +26,26 @@ const run = (cmd, args, vars = {}) =>
     stdio: "inherit",
   });
 const compose = (...args) => run("docker", ["compose", "-p", project, ...args]);
+// Keep API keys in the backend process only. Offline starts ignore this file.
+function searchSettings() {
+  if (process.argv[2] !== "online") return {};
+  const file = process.argv[3] ?? path.join(dir, "lookup.env");
+  const settings = require("node:util").parseEnv(fs.readFileSync(file, "utf8"));
+  const selected = { CARD_DISCOVERY: "true" };
+  for (const name of ["TAVILY_API_KEY", "GOOGLE_VISION_API_KEY"]) {
+    if (settings[name]) selected[name] = settings[name];
+  }
+  if (Object.keys(selected).length === 1)
+    throw Error(
+      "Set TAVILY_API_KEY or GOOGLE_VISION_API_KEY in the search settings file.",
+    );
+  return selected;
+}
 const apps = [
   [
     "backend",
     ["--require", root + "/scripts/offline.cjs", "dist/main.js"],
-    { ...backend, HOST: "127.0.0.1", OCR_CACHE_PATH: dir },
+    { ...backend, ...searchSettings(), HOST: "127.0.0.1", OCR_CACHE_PATH: dir },
     "http://127.0.0.1:3001/health",
   ],
   [
@@ -55,6 +70,12 @@ async function stop() {
     if (owned(pid, name)) {
       process.kill(pid, "SIGTERM");
       for (let i = 0; i < 100 && owned(pid, name); i++) await delay(100);
+      // An idle browser connection can keep the stateless Next server
+      // draining after it has stopped listening. Recheck ownership first.
+      if (name === "frontend" && owned(pid, name)) {
+        process.kill(pid, "SIGKILL");
+        for (let i = 0; i < 20 && owned(pid, name); i++) await delay(100);
+      }
       if (owned(pid, name)) throw Error("Could not stop " + name);
     }
     fs.unlinkSync(file);
@@ -90,19 +111,22 @@ async function start() {
   }
 }
 async function main(action) {
-  if (!["start", "stop", "restart-apps"].includes(action))
-    throw Error("Expected start, stop or restart-apps");
+  if (!["online", "start", "stop", "restart-apps"].includes(action))
+    throw Error("Expected start, online, stop or restart-apps");
   process.umask(0o077);
   fs.mkdirSync(dir, { recursive: true });
   await stop();
   if (action === "stop") return compose("stop", "db", "garage");
-  if (action === "start") {
+  if (action === "start" || action === "online") {
     run("npm", ["run", "infra:up"]);
     compose("up", "-d", "--wait", "--wait-timeout", "90", "db", "garage");
     verifyServices();
     if (backend.S3_ACCESS_KEY === "change-me") {
       run("bash", ["scripts/demo-storage.sh"]);
-      return run(process.execPath, ["scripts/demo.cjs", "start"]);
+      return run(process.execPath, [
+        "scripts/demo.cjs",
+        ...process.argv.slice(2),
+      ]);
     }
     run(process.execPath, ["scripts/fixture.cjs"]);
     run("npm", ["run", "db:prepare", "-w", "apps/backend"], backend);

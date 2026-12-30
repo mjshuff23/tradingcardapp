@@ -19,6 +19,17 @@ Only the explicit `npm run demo:fetch-spx` download step uses the public gallery
 
 The isolated launcher enables **Demo login** at `http://localhost:3000`. It signs you into the shared guest binder with permission to scan and save new copies. Anyone using this local demo can see saved photos and notes, even after logout. Use a personal account for private scans. Demo sessions cannot edit existing cards, import CSVs, or replace catalog photos.
 
+## Optional online discovery
+
+The standard `npm run demo:start` runs offline. To try a card missing from the catalog, start the prepared worktree with `npm run demo:online -- /absolute/path/to/private.env`. The file argument defaults to `.demo/lookup.env`. Protect the file with mode 600 and keep it outside Git. The launcher reads only `TAVILY_API_KEY` and `GOOGLE_VISION_API_KEY` from it. Either is sufficient. The frontend receives provider names only.
+
+1. Scan both sides. OCR and the initial catalog search still run locally. Check the suggested player, printed number and year on Review. A copyright date is a clue and can differ from the issue year.
+2. With Tavily enabled, edit the query before clicking **Search web**. This sends just that text for one basic search across COMC, TCDB, SportsCardsPro, PSA and eBay. The parser can use a matching checklist entry even if the page title only names the set.
+3. With a Google Cloud key restricted to the Vision API, **Search by image** sends the front preview for one Web Detection request. This is independent of the automatic Google credential flow in the standard non-demo backend. Verify provider billing and quotas before enabling it.
+4. Inspect the linked sources. A rank is a sorting score. Search results are suggestions and can be incomplete or wrong. A successful retry replaces that provider's previous review suggestions. Confirming the selected card creates a binder entry and can add a new definition to the catalog.
+
+The isolated backend accepts up to 25 search attempts per process across all sessions and providers. This limits accidental use during a rehearsal. It is not a billing cap. Anyone with access to this local demo can use those requests. Online mode permits outbound HTTPS only to the configured search APIs. External previews and automatic enrichment remain disabled. Use `npm run demo:start` to return to offline mode. The end-to-end test also restarts the apps offline.
+
 ## One-minute walkthrough
 
 1. Open the guest [photo view](http://localhost:3000/binder). Search Jordan and open #8 to show the front and back. Inventory view keeps the adjustable columns and filters.

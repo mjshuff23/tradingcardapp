@@ -41,6 +41,7 @@
     "demo:fetch-spx": "node scripts/fetch-spx.cjs",
     "demo:init": "node scripts/demo-init.cjs",
     "demo:start": "node scripts/demo.cjs start",
+    "demo:online": "node scripts/demo.cjs online",
     "demo:stop": "node scripts/demo.cjs stop",
     "verify:full": "npm run demo:stop && npm ci --no-audit --no-fund && npm run verify && npm run demo:start && npm run audit:config && npm run verify:performance && npm run verify:integration && npm run verify:e2e && npm run audit:deps"
   },
