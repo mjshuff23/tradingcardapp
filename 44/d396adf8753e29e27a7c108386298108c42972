@@ -1,0 +1,21 @@
+README.md
+  s_eba19bad2585c8::t_23855fd97d12b9 34-35
+docker-compose.yml
+  s_eba19bad2585c8::t_3462343a6b9b60 10,14,52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "44d396adf8753e29e27a7c108386298108c42972",
+  "prompts": {},
+  "sessions": {
+    "s_eba19bad2585c8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c47e-8fa8-77f1-8341-d3955dd40d71",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Michael Shuff <mjshuff23@gmail.com>"
+    }
+  }
+}
