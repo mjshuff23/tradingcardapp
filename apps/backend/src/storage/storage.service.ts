@@ -1,3 +1,4 @@
+import { isLocalOnly } from "../common/runtime";
 import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import {
@@ -49,8 +50,7 @@ export class StorageService {
     this.endpoint = endpoint;
     this.region = region;
     this.allowLocalFallback =
-      process.env.LOCAL_ONLY !== "true" &&
-      this.shouldAllowLocalFallback(endpoint, region);
+      !isLocalOnly() && this.shouldAllowLocalFallback(endpoint, region);
 
     this.s3Client = new S3Client({
       endpoint,

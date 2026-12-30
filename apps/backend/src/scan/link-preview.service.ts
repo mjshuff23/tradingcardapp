@@ -1,3 +1,4 @@
+import { isLocalOnly } from "../common/runtime";
 import { Injectable, Logger } from "@nestjs/common";
 
 type PreviewCacheEntry = {
@@ -17,7 +18,7 @@ export class LinkPreviewService {
   private readonly ttlMs = 1000 * 60 * 60 * 12;
 
   async getPreviewImage(url: string): Promise<string | null> {
-    if (process.env.LOCAL_ONLY === "true" || !url) {
+    if (isLocalOnly() || !url) {
       return null;
     }
 
@@ -36,7 +37,7 @@ export class LinkPreviewService {
   }
 
   shouldProxyPreviewImage(url: string | null | undefined): boolean {
-    if (process.env.LOCAL_ONLY === "true" || !url) {
+    if (isLocalOnly() || !url) {
       return false;
     }
 

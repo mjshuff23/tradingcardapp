@@ -1,3 +1,4 @@
+import { isLocalOnly } from "../common/runtime";
 import { tavily } from "@tavily/core";
 import { Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
@@ -189,7 +190,7 @@ export class ScanEnrichmentService {
   }
 
   private getProviderOrder() {
-    if (process.env.LOCAL_ONLY === "true") return [];
+    if (isLocalOnly()) return [];
     const configured =
       this.configService.get<string>(
         "CARD_METADATA_ENRICHMENT_PROVIDER_ORDER",
@@ -981,10 +982,13 @@ export function extractPageText(
     const node = pending.pop()!;
     if (node.nodeName === "script" || node.nodeName === "style") continue;
     if ("value" in node) text.push(node.value);
-    if ("childNodes" in node) {
-      for (let i = node.childNodes.length - 1; i >= 0; i--)
-        pending.push(node.childNodes[i]);
-    }
+    const children =
+      "content" in node
+        ? node.content.childNodes
+        : "childNodes" in node
+          ? node.childNodes
+          : [];
+    for (let i = children.length - 1; i >= 0; i--) pending.push(children[i]);
   }
   return text.join(" ").replace(/\s+/g, " ").trim().slice(0, 3200);
 }

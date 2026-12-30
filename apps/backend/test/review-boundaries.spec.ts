@@ -1,0 +1,172 @@
+import { ConfigService } from "@nestjs/config";
+import { Reflector } from "@nestjs/core";
+import { AuthService } from "../src/auth/auth.service";
+import { AUTH_COOKIE_NAME } from "../src/auth/auth.constants";
+import { RequireSessionGuard } from "../src/auth/require-session.guard";
+import { CatalogIndexService } from "../src/catalog/catalog-index.service";
+import { TitleNormalizationService } from "../src/catalog/title-normalization.service";
+import { DEFAULT_LOCAL_USER } from "../src/common/catalog-normalization.util";
+import { LookupService } from "../src/lookup/lookup.service";
+import { LinkPreviewService } from "../src/scan/link-preview.service";
+import { ScanController } from "../src/scan/scan.controller";
+import { OcrService } from "../src/ocr/ocr.service";
+
+const config = (values: Record<string, string>) =>
+  ({ get: (key: string) => values[key] }) as ConfigService;
+
+describe("Runtime boundaries", () => {
+  beforeEach(() => {
+    jest.replaceProperty(process, "env", {
+      ...process.env,
+      LOCAL_ONLY: "true",
+    });
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it("skips outbound lookups, previews and AI refinement offline", async () => {
+    const fetch = jest
+      .spyOn(global, "fetch")
+      .mockRejectedValue(Error("unexpected call"));
+    const lookup = new LookupService(
+      config({
+        LOOKUP_PROVIDERS: "google_vision,duckduckgo",
+        GOOGLE_VISION_API_KEY: "fixture",
+      }),
+    );
+    expect(lookup.getActiveProviders()).toEqual([]);
+    expect(await lookup.lookup({} as never)).toEqual({ corpus: "", hints: [] });
+    const links = new LinkPreviewService();
+    expect(await links.getPreviewImage("https://example.org")).toBeNull();
+    expect(links.shouldProxyPreviewImage("https://i.ebayimg.com/x")).toBe(
+      false,
+    );
+    const titles = new TitleNormalizationService(
+      config({
+        TITLE_NORMALIZER_AI_ENABLED: "true",
+        OPENAI_API_KEY: "test",
+        TITLE_NORMALIZER_AI_MODEL: "mock",
+      }),
+    );
+    const refine = jest
+      .spyOn(titles as any, "refineWithAi")
+      .mockResolvedValue(null);
+    await titles.normalize("unknown");
+    expect(refine).not.toHaveBeenCalled();
+    process.env.LOCAL_ONLY = "false";
+    await titles.normalize("unknown");
+    expect(refine).toHaveBeenCalledTimes(1);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("caps paid discovery and allows requests again after an hour", async () => {
+    process.env.LOCAL_ONLY = "false";
+    const lookup = new LookupService(
+      config({ CARD_DISCOVERY: "true", TAVILY_API_KEY: "fixture" }),
+    );
+    const fetch = jest
+      .spyOn(global, "fetch")
+      .mockImplementation(async () => Response.json({ results: [] }));
+    const clock = jest.spyOn(Date, "now").mockReturnValue(1000);
+    for (let n = 0; n < 5; n++) await lookup.discover("tavily", "test");
+    await expect(lookup.discover("tavily", "test")).rejects.toMatchObject({
+      status: 429,
+    });
+    expect(fetch).toHaveBeenCalledTimes(5);
+    for (let n = 0; n < 20; n++)
+      await lookup.discover("tavily", "test", undefined, String(n));
+    await expect(lookup.discover("tavily", "test")).rejects.toMatchObject({
+      status: 429,
+    });
+    expect(fetch).toHaveBeenCalledTimes(25);
+    clock.mockReturnValue(3601000);
+    await lookup.discover("tavily", "test");
+    expect(fetch).toHaveBeenCalledTimes(26);
+  });
+
+  it("keeps front OCR when the confidence filter drops every word", async () => {
+    const worker = {
+      recognize: jest.fn().mockResolvedValue({
+        data: {
+          text: "Michael Jordan",
+          confidence: 41,
+          tsv: "5\t0\t0\t0\t0\t0\t0\t0\t0\t0\t40\tMichael",
+        },
+      }),
+    };
+    const ocr = new OcrService(config({ OCR_LANG: "fra" }));
+    await expect(ocr["getWorker"]()).rejects.toThrow("OCR_LANG=eng");
+    expect(
+      await ocr["runAttempt"](
+        worker as never,
+        Buffer.alloc(0),
+        "front:1",
+        "6" as never,
+      ),
+    ).toMatchObject({ text: "Michael Jordan" });
+  });
+
+  it("keeps source preview responses private", async () => {
+    const image = { contentType: "image/jpeg", buffer: Buffer.from("data") };
+    const controller = new ScanController(
+      { getCandidatePreviewImage: async () => image } as never,
+      {} as never,
+    );
+    const response = { setHeader: jest.fn(), send: jest.fn() };
+    await controller.getCandidatePreviewImage(
+      2,
+      3,
+      "https://example.org",
+      DEFAULT_LOCAL_USER as never,
+      response as never,
+    );
+    expect(response.setHeader).toHaveBeenCalledWith(
+      "Cache-Control",
+      "private, no-store",
+    );
+    expect(response.send).toHaveBeenCalledWith(image.buffer);
+  });
+
+  it("requires explicit opt-in for demo routes", async () => {
+    const auth = {
+      findUserBySessionToken: jest.fn().mockResolvedValue(DEFAULT_LOCAL_USER),
+    } as unknown as AuthService;
+    const guard = new RequireSessionGuard(auth, new Reflector());
+    const req = { cookies: { [AUTH_COOKIE_NAME]: "test" } };
+    const context = (controller: unknown) =>
+      ({
+        getHandler: () => function handler() {},
+        getClass: () => controller,
+        switchToHttp: () => ({ getRequest: () => req }),
+      }) as never;
+    await expect(
+      guard.canActivate(context(class Private {})),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(guard.canActivate(context(ScanController))).resolves.toBe(
+      true,
+    );
+    expect(req).toHaveProperty("currentUser", DEFAULT_LOCAL_USER);
+  });
+
+  it("preserves both existing nodes for a demo scan and updates personal scans", async () => {
+    const db = {
+      cardSet: { upsert: jest.fn().mockResolvedValue({ id: 7 }) },
+      cardDefinition: { upsert: jest.fn() },
+    };
+    const index = new CatalogIndexService(db as never);
+    const data = {
+      name: "Jordan",
+      brand: "Upper Deck",
+      setName: "SPx",
+      year: 1996,
+      cardNumber: "8",
+    };
+    for (const preserveExisting of [true, false]) {
+      await index.upsertCatalogNodes(data, db as never, { preserveExisting });
+      for (const model of Object.values(db)) {
+        const { update, create } = model.upsert.mock.calls.at(-1)![0];
+        expect(Object.keys(create).length).toBeGreaterThan(0);
+        expect(Object.keys(update).length === 0).toBe(preserveExisting);
+      }
+    }
+  });
+});

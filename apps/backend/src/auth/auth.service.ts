@@ -1,3 +1,4 @@
+import { isLocalOnly } from "../common/runtime";
 import {
   ConflictException,
   Injectable,
@@ -27,7 +28,7 @@ export class AuthService {
   // Only scripts/demo.cjs starts a loopback server with the isolated demo database.
   demoLoginAvailable() {
     return (
-      process.env.LOCAL_ONLY === "true" &&
+      isLocalOnly() &&
       process.env.HOST === "127.0.0.1" &&
       /^tca_demo_[a-z0-9]+:backend$/.test(process.env.TCA_INSTANCE ?? "") &&
       process.env.DATABASE_URL?.endsWith("@127.0.0.1:5433/tca_demo") === true
@@ -256,7 +257,7 @@ export class AuthService {
     }
 
     if (user.pfpUrl && isHttpUrl(user.pfpUrl)) {
-      return process.env.LOCAL_ONLY === "true" ? null : user.pfpUrl;
+      return isLocalOnly() ? null : user.pfpUrl;
     }
 
     if (user.pfpUrl) {
@@ -267,8 +268,7 @@ export class AuthService {
   }
 
   private async fetchExternalImage(url: string) {
-    if (process.env.LOCAL_ONLY === "true")
-      throw new NotFoundException("Remote images disabled.");
+    if (isLocalOnly()) throw new NotFoundException("Remote images disabled.");
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 5000);
 

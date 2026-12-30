@@ -7,6 +7,9 @@ export function playerFromText(text: string) {
   const match = text.match(
     /\b([A-Z]{3,20} [A-Z]{3,24})\s+(?:GUARD|FORWARD|CENTER|PITCHER|CATCHER|OUTFIELD(?:ER)?|INFIELD(?:ER)?)\b/,
   );
+  // Avoid reading a suffix of an all-caps team line as a player.
+  if (match && /[A-Z]{2,}\s+$/.test(text.slice(0, match.index)))
+    return undefined;
   return match?.[1].toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
 }
 
@@ -30,24 +33,37 @@ export function discoveryQuery(
 // A checklist title may name only the set. Use a short, literal checklist
 // entry when it actually contains the requested identifier and player.
 export function cardResultTitle(title: string, content: string, query: string) {
-  const number = extractExplicitCardNumbers(query)[0];
-  if (!number || extractExplicitCardNumbers(title).length) return title;
+  const number =
+    extractExplicitCardNumbers(query)[0] ?? query.match(/"(\d{1,6})"/)?.[1];
+  if (!number) return title;
   const name = query.split(/["#]/, 1)[0].trim();
   if (!/^[a-z'.-]+(?: [a-z'.-]+){1,3}$/i.test(name)) return title;
   const wanted = normalizeText(number + " " + name);
-  const entry = content
+  const hasNumber = extractExplicitCardNumbers(title).length > 0;
+  if (hasNumber && !/\bchecklist\b/i.test(title)) return title;
+  const entry = (hasNumber ? title : content)
     .match(/#[a-z0-9-]{1,12}\s+[a-z'.-]+(?: [a-z'.-]+){1,3}/gi)
     ?.find((part) =>
       (" " + normalizeText(part) + " ").includes(" " + wanted + " "),
     );
   if (!entry) return title;
-  return (
-    title +
+  if (hasNumber)
+    return title
+      .replace(/\bchecklist\b/gi, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  const suffix =
     " - " +
     entry
       .split(/\s+/)
       .slice(0, 1 + name.split(" ").length)
-      .join(" ")
+      .join(" ");
+  // Only a verified entry can turn a generic checklist into a candidate.
+  return (
+    title
+      .replace(/\bchecklist\b/gi, "")
+      .trim()
+      .slice(0, 350 - suffix.length) + suffix
   );
 }
 

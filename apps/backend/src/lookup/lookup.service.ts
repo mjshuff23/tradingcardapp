@@ -1,6 +1,9 @@
+import { isLocalOnly } from "../common/runtime";
 import {
   BadGatewayException,
   BadRequestException,
+  HttpException,
+  HttpStatus,
   Injectable,
   Logger,
   OnModuleInit,
@@ -28,6 +31,7 @@ export type LookupResult = {
 export class LookupService implements OnModuleInit {
   private readonly logger = new Logger(LookupService.name);
   private demoRequests = 0;
+  private readonly paidRequests: { at: number; userId: string }[] = [];
   private visionClient: ImageAnnotatorClient | null = null;
 
   constructor(private readonly configService: ConfigService) {}
@@ -97,6 +101,7 @@ export class LookupService implements OnModuleInit {
     provider: "tavily" | "google_vision",
     query: string,
     image?: Buffer,
+    userId = "anonymous",
   ): Promise<SourceHint[]> {
     if (!this.discoveryProviders().includes(provider))
       throw new BadRequestException("Search provider unavailable.");
@@ -104,10 +109,34 @@ export class LookupService implements OnModuleInit {
       throw new BadRequestException("Enter a player, set or card number.");
     if (provider === "google_vision" && !image)
       throw new BadRequestException("Missing front image.");
-    if (process.env.LOCAL_ONLY === "true" && ++this.demoRequests > 25) {
+    if (isLocalOnly() && ++this.demoRequests > 25) {
       throw new BadRequestException(
         "Demo search limit reached. Restart the demo to allow another 25 requests.",
       );
+    }
+    if (!isLocalOnly()) {
+      // Bound paid calls across all users on this process, including failures.
+      const now = Date.now();
+      while (
+        this.paidRequests.length &&
+        this.paidRequests[0].at <= now - 3600000
+      )
+        this.paidRequests.shift();
+      if (this.paidRequests.length >= 25)
+        throw new HttpException(
+          "Hourly search budget reached.",
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      if (
+        this.paidRequests.filter(
+          (r) => r.userId === userId && r.at > now - 60000,
+        ).length >= 5
+      )
+        throw new HttpException(
+          "Please wait a minute before searching again.",
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      this.paidRequests.push({ at: now, userId });
     }
     const options = {
       method: "POST",
@@ -200,7 +229,7 @@ export class LookupService implements OnModuleInit {
   }
 
   private getProviders(): string[] {
-    if (process.env.LOCAL_ONLY === "true") return [];
+    if (isLocalOnly()) return [];
     const configured =
       this.configService.get<string>("LOOKUP_PROVIDERS") ?? "duckduckgo";
     const providers = new Set(

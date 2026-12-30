@@ -6,7 +6,10 @@ import { StorageService } from "../src/storage/storage.service";
 
 describe("Local demo sign-in", () => {
   const origin = "http://localhost:3000";
-  const user = { upsert: jest.fn().mockResolvedValue(DEFAULT_LOCAL_USER) };
+  const user = {
+    findUnique: jest.fn().mockResolvedValue(DEFAULT_LOCAL_USER),
+    upsert: jest.fn().mockResolvedValue(DEFAULT_LOCAL_USER),
+  };
   const session = {
     findUnique: jest.fn().mockResolvedValue({
       user: DEFAULT_LOCAL_USER,
@@ -32,8 +35,41 @@ describe("Local demo sign-in", () => {
   it("uses only the reserved guest identity", async () => {
     await expect(auth.demoLogin(origin)).resolves.toEqual(DEFAULT_LOCAL_USER);
     expect(user.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: DEFAULT_LOCAL_USER.id } }),
+      expect.objectContaining({
+        where: { id: DEFAULT_LOCAL_USER.id },
+        create: DEFAULT_LOCAL_USER,
+        update: expect.objectContaining({
+          username: DEFAULT_LOCAL_USER.username,
+          email: DEFAULT_LOCAL_USER.email,
+          passwordHash: DEFAULT_LOCAL_USER.passwordHash,
+          pfpOriginalImageKey: null,
+          pfpThumbnailImageKey: null,
+        }),
+      }),
     );
+    await expect(auth.findUserBySessionToken("test")).resolves.toEqual(
+      DEFAULT_LOCAL_USER,
+    );
+    await expect(
+      auth.login({ email: DEFAULT_LOCAL_USER.email, password: "unused" }),
+    ).rejects.toMatchObject({ status: 401 });
+  });
+  it("does not expose or fetch external profile images offline", async () => {
+    const pfpUrl = "https://example.org/photo.jpg";
+    const fetch = jest
+      .spyOn(global, "fetch")
+      .mockRejectedValue(new Error("unexpected fetch"));
+    expect(
+      auth.toAuthUserDto({ ...DEFAULT_LOCAL_USER, pfpUrl } as never).pfpUrl,
+    ).toBeNull();
+    user.findUnique.mockResolvedValueOnce({
+      ...DEFAULT_LOCAL_USER,
+      pfpThumbnailImageKey: pfpUrl,
+    });
+    await expect(
+      auth.getProfileImage(DEFAULT_LOCAL_USER.id),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(fetch).not.toHaveBeenCalled();
   });
   it.each([undefined, "https://example.com", "http://localhost:9123"])(
     "rejects origin %s",

@@ -77,9 +77,20 @@ export class ScanCandidateDto {
   chosen!: boolean;
 }
 
+export class ScanDiscoveryDto {
+  @ApiProperty({ enum: ["tavily", "google_vision"], isArray: true })
+  providers!: string[];
+  @ApiProperty()
+  query!: string;
+  @ApiProperty({ type: [String] })
+  cardNumbers!: string[];
+  @ApiPropertyOptional()
+  copyrightYear?: number;
+}
+
 export class ScanResponseDto {
-  @ApiPropertyOptional({ type: Object })
-  discovery?: Record<string, unknown>;
+  @ApiPropertyOptional({ type: ScanDiscoveryDto })
+  discovery?: ScanDiscoveryDto;
 
   @ApiProperty()
   id!: number;

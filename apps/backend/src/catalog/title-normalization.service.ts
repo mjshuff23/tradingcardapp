@@ -1,3 +1,4 @@
+import { isLocalOnly } from "../common/runtime";
 import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import {
@@ -288,7 +289,7 @@ export class TitleNormalizationService {
       this.configService.get<string>("TITLE_NORMALIZER_AI_ENABLED") === "true";
 
     if (
-      process.env.LOCAL_ONLY === "true" ||
+      isLocalOnly() ||
       !aiEnabled ||
       !openAiApiKey ||
       !model ||

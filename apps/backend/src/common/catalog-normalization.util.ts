@@ -151,7 +151,7 @@ function findExplicitCardNumberMentions(value: string): CardNumberMention[] {
     const token = tokens[index];
     const lowerToken = token.text.toLowerCase();
 
-    if (token.text.startsWith("#") || /^[A-Z]{1,5}-\d/.test(token.text)) {
+    if (token.text.startsWith("#") || /^[A-Z]{1,5}-\d/i.test(token.text)) {
       const cardNumber = normalizeCardNumberToken(token.text);
       if (cardNumber) {
         mentions.push({ cardNumber, start: token.start, end: token.end });

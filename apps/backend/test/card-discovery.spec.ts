@@ -1,6 +1,10 @@
 import { ConfigService } from "@nestjs/config";
 import { LookupService } from "../src/lookup/lookup.service";
-import { cardResultTitle, discoveryQuery } from "../src/lookup/discovery";
+import {
+  cardResultTitle,
+  discoveryQuery,
+  playerFromText,
+} from "../src/lookup/discovery";
 import { parseStructuredCardHints } from "../src/common/card-hints.util";
 import { ValidationService } from "../src/validation/validation.service";
 import { ScanService } from "../src/scan/scan.service";
@@ -38,6 +42,22 @@ describe("Review discovery", () => {
     expect(cardResultTitle(title, "#MJ-22 Michael Jordan 2 from", query)).toBe(
       title + " - #MJ-22 Michael Jordan",
     );
+  });
+
+  it("handles team text, lowercase identifiers and quoted numeric searches", () => {
+    expect(playerFromText("LOS ANGELES LAKERS FORWARD")).toBeUndefined();
+    expect(parseStructuredCardHints("mj-22").cardNumbers).toEqual(["MJ-22"]);
+    const numeric = 'Michael Jordan "23" Upper Deck 1993';
+    expect(
+      cardResultTitle("Basketball Checklist", "#23 Michael Jordan", numeric),
+    ).toBe("Basketball - #23 Michael Jordan");
+    const long = cardResultTitle(
+      "x".repeat(350),
+      "#23 Michael Jordan",
+      numeric,
+    );
+    expect(long).toHaveLength(350);
+    expect(long).toMatch(/#23 Michael Jordan$/);
   });
 
   it("can discover a card with an empty catalog and rank it above a different printing", () => {

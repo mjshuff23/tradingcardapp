@@ -1,3 +1,4 @@
+import { uploadLimits } from "../common/upload";
 import {
   BadRequestException,
   Body,
@@ -156,9 +157,7 @@ export class AuthController {
     },
   })
   @ApiOkResponse({ type: AuthSessionDto })
-  @UseInterceptors(
-    FileInterceptor("image", { limits: { fileSize: 10 * 1024 * 1024 } }),
-  )
+  @UseInterceptors(FileInterceptor("image", { limits: uploadLimits() }))
   async uploadProfileImage(
     @CurrentUser() user: User,
     @UploadedFile() file: UploadedImageFile | undefined,

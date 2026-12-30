@@ -9,9 +9,8 @@ export default [
   prettier,
   {
     rules: {
-      "no-control-regex": "off",
       "@typescript-eslint/no-unused-vars": [
-        "warn",
+        "error",
         {
           argsIgnorePattern: "^_",
           varsIgnorePattern: "^_",

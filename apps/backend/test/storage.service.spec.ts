@@ -53,6 +53,25 @@ describe("StorageService", () => {
     });
   });
 
+  it("surfaces Garage failures during the local rehearsal", async () => {
+    jest.replaceProperty(process, "env", {
+      ...process.env,
+      LOCAL_ONLY: "true",
+    });
+    jest
+      .spyOn(S3Client.prototype, "send")
+      .mockRejectedValue(Error("Garage unavailable"));
+    const service = new StorageService(
+      createConfigService({
+        S3_ENDPOINT: "http://garage:3900",
+        S3_REGION: "garage",
+      }),
+    );
+    expect(service.getStorageConfiguration().allowLocalFallback).toBe(false);
+    await expect(
+      service.uploadCardImage(await createImageBuffer(), "front.png"),
+    ).rejects.toThrow();
+  });
   it("falls back to local storage when Garage-style uploads fail", async () => {
     jest
       .spyOn(S3Client.prototype, "send")

@@ -1,3 +1,4 @@
+import { uploadLimits } from "../common/upload";
 import {
   BadRequestException,
   Body,
@@ -192,9 +193,7 @@ export class CatalogController {
   @ApiBadRequestResponse({ description: "Invalid image upload request." })
   @ApiUnauthorizedResponse({ description: "Sign in required." })
   @ApiNotFoundResponse({ description: "Card not found." })
-  @UseInterceptors(
-    FileInterceptor("image", { limits: { fileSize: 10 * 1024 * 1024 } }),
-  )
+  @UseInterceptors(FileInterceptor("image", { limits: uploadLimits() }))
   async uploadCardImage(
     @Param("cardId", ParseIntPipe) cardId: number,
     @Param("kind") kind: string,

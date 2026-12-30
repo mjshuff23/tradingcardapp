@@ -1,3 +1,4 @@
+import { uploadLimits } from "../common/upload";
 import {
   Body,
   Controller,
@@ -77,7 +78,7 @@ export class ScanController {
         { name: "image", maxCount: 1 },
         { name: "backImage", maxCount: 1 },
       ],
-      { limits: { fileSize: 10 * 1024 * 1024 } },
+      { limits: uploadLimits(2) },
     ),
   )
   async createScan(

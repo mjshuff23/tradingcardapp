@@ -1,3 +1,4 @@
+import { isLocalOnly } from "../common/runtime";
 import {
   BadRequestException,
   ConflictException,
@@ -292,20 +293,30 @@ export class ScanService {
         ? (await this.getScanImage(scanId, userId, "front")).buffer
         : undefined;
     const query = dto.query?.trim() ?? "";
-    const hints = await this.lookupService.discover(dto.provider, query, image);
-    const text = job.ocrText ?? "";
+    const hints = await this.lookupService.discover(
+      dto.provider,
+      query,
+      image,
+      userId,
+    );
+    // Text search is editable. Never force a misread OCR name or number
+    // onto the collector's explicit query. Image search keeps the scan evidence.
+    const manual = dto.provider === "tavily" && query.length > 0;
+    const text = manual
+      ? query.replace(/"(\d{1,6})"/g, "#$1")
+      : (job.ocrText ?? "");
     const parsed = parseStructuredCardHints(text);
     const backLength =
       this.parseScanJobDiagnostics(job.diagnostics)?.ocr?.backTextLength ?? 0;
     const ranked = this.rankCandidates(
       {
         text,
-        backText: backLength ? text.slice(-backLength) : "",
+        backText: !manual && backLength ? text.slice(-backLength) : "",
         hints: parsed,
         lookup: { corpus: "", hints },
       },
       await this.loadCandidateReferences(),
-      { webOnly: true },
+      { webOnly: true, searchQuery: manual ? query : undefined },
     );
     const web = ranked.filter(
       (c) =>
@@ -329,7 +340,11 @@ export class ScanService {
           status: "NEEDS_REVIEW",
           updatedAt: job.updatedAt,
         },
-        data: { updatedAt: new Date() },
+        data: {
+          updatedAt: new Date(
+            Math.max(Date.now(), job.updatedAt.getTime() + 1),
+          ),
+        },
       });
       if (!claim.count)
         throw new ConflictException(
@@ -539,11 +554,19 @@ export class ScanService {
     return this.prisma.$transaction(async (tx) => {
       // A second submission of this scan must not create another physical copy.
       const claim = await tx.scanJob.updateMany({
-        where: { id: scanId, userId, status: "NEEDS_REVIEW" },
+        where: {
+          id: scanId,
+          userId,
+          status: "NEEDS_REVIEW",
+          updatedAt: scanJob.updatedAt,
+          candidates: { some: { id: selectedCandidate.id } },
+        },
         data: { status: "CONFIRMED" },
       });
       if (!claim.count)
-        throw new ConflictException("Scan is no longer awaiting review.");
+        throw new ConflictException(
+          "Scan changed. Refresh before confirming again.",
+        );
       const { cardDefinition } =
         await this.catalogIndexService.upsertCatalogNodes(merged, tx, {
           preserveExisting: demo,
@@ -901,7 +924,7 @@ export class ScanService {
       };
     },
     references: CandidateReference[],
-    options: { webOnly?: boolean } = {},
+    options: { webOnly?: boolean; searchQuery?: string } = {},
   ) {
     const ocrText = ocr.text;
     const backText = ocr.backText || "";
@@ -912,12 +935,16 @@ export class ScanService {
     const lookupCorpus = normalizeText(
       lookupHints.map((hint) => hint.title).join(" "),
     );
-    const lockedPlayer =
-      normalizeText(playerFromText(ocrText)) ||
-      this.detectLockedPlayer(
-        `${ocrText} ${backText} ${lookupCorpus}`,
-        references,
-      );
+    const searchName = normalizeText(options.searchQuery?.split(/["#]/, 1)[0]);
+    const lockedPlayer = options.searchQuery
+      ? searchName.split(" ").length >= 2 && lookupCorpus.includes(searchName)
+        ? searchName
+        : null
+      : normalizeText(playerFromText(ocrText)) ||
+        this.detectLockedPlayer(
+          `${ocrText} ${backText} ${lookupCorpus}`,
+          references,
+        );
     const lookupDerivedReferences = this.buildLookupDerivedReferences(
       lookupHints,
       lockedPlayer,
@@ -1430,7 +1457,7 @@ export class ScanService {
         )
         .slice(0, 1);
     }
-    if (process.env.LOCAL_ONLY === "true" || !hints.length) {
+    if (isLocalOnly() || !hints.length) {
       return [];
     }
 
@@ -1461,7 +1488,7 @@ export class ScanService {
     candidateId: number,
     hints: SourceHint[],
   ): Promise<SourceHint[]> {
-    if (process.env.LOCAL_ONLY === "true") {
+    if (isLocalOnly()) {
       return hints
         .filter((h) => h.source === "web_lookup" && /^https?:\/\//i.test(h.url))
         .map((h) => ({ ...h, imageUrl: undefined }));

@@ -1,3 +1,4 @@
+import { isLocalOnly } from "../common/runtime";
 import {
   Injectable,
   Logger,
@@ -320,7 +321,7 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
         .map((row) => row.split("\t"))
         .filter((row) => row[0] === "5" && Number(row[10]) >= 60)
         .map((row) => row[11]);
-      text = this.cleanText(words.join(" "));
+      text = this.cleanText(words.join(" ")) || text;
     }
     if (!text) {
       return null;
@@ -338,11 +339,14 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
   }
 
   private cleanText(rawText: string): string {
-    return rawText
-      .replace(/[\u0000-\u001F]+/g, " ")
-      .replace(/[^\w\s©\-.,/#:()]/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
+    return (
+      rawText
+        // eslint-disable-next-line no-control-regex -- remove control bytes emitted by OCR
+        .replace(/[\u0000-\u001F]+/g, " ")
+        .replace(/[^\w\s©\-.,/#:()]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+    );
   }
 
   private scoreTextQuality(text: string, confidence: number): number {
@@ -478,6 +482,8 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
   private async getWorker(): Promise<Tesseract.Worker> {
     if (!this.workerPromise) {
       const lang = this.configService.get<string>("OCR_LANG") ?? "eng";
+      if (isLocalOnly() && lang !== "eng")
+        throw Error("Local OCR requires OCR_LANG=eng");
       const enableLogs =
         (this.configService.get<string>("OCR_DEBUG") ?? "false") === "true";
 
@@ -493,7 +499,7 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
             }
           },
           cachePath: process.env.OCR_CACHE_PATH ?? "/tmp/tesseract-cache",
-          ...(process.env.LOCAL_ONLY === "true"
+          ...(isLocalOnly()
             ? {
                 langPath:
                   path.dirname(
