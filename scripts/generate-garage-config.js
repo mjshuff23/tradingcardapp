@@ -61,6 +61,11 @@ if (missing.size > 0) {
   process.exit(1);
 }
 
-fs.writeFileSync(outputPath, rendered, { mode: 0o600 });
-fs.chmodSync(outputPath, 0o600);
+const temporary = outputPath + '.' + require('node:crypto').randomUUID();
+try {
+  fs.writeFileSync(temporary, rendered, { flag: 'wx', mode: 0o600 });
+  fs.renameSync(temporary, outputPath);
+} finally {
+  fs.rmSync(temporary, { force: true });
+}
 console.log(`Wrote ${outputPath}`);

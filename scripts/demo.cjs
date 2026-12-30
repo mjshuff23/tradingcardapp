@@ -121,8 +121,8 @@ async function main(action) {
     run("npm", ["run", "infra:up"]);
     compose("up", "-d", "--wait", "--wait-timeout", "90", "db", "garage");
     verifyServices();
+    run("bash", ["scripts/demo-storage.sh"]);
     if (backend.S3_ACCESS_KEY === "change-me") {
-      run("bash", ["scripts/demo-storage.sh"]);
       return run(process.execPath, [
         "scripts/demo.cjs",
         ...process.argv.slice(2),
@@ -155,7 +155,12 @@ async function main(action) {
     run(process.execPath, ["scripts/catalog-check.cjs", "seed"]);
     run(process.execPath, ["scripts/catalog-check.cjs", "storage"]);
   }
-  await start();
+  try {
+    await start();
+  } catch (error) {
+    await stop();
+    throw error;
+  }
 }
 main(process.argv[2]).catch((e) => {
   console.error(e.message);

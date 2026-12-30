@@ -6,7 +6,7 @@ The isolated project runs compiled Next.js and NestJS on the host with PostgreSQ
 
 From the prepared rehearsal worktree, open [the app](http://localhost:3000), [health](http://localhost:3001/health) or [API docs](http://localhost:3001/api/docs). Use localhost consistently for the browser and API. The client adds /api/v1. Database and S3 are on loopback ports 5433 and 3900. Garage administration stays inside Docker.
 
-- Start or restart the existing rehearsal with `npm run demo:start`. It checks the migrations and cached scans, seeds the guest SPx catalog, verifies both storage buckets and launches the built apps. Logs, PIDs, the OCR cache and sample JPEGs live in the ignored .demo directory.
+- Start or restart the existing rehearsal with `npm run demo:start`. It checks migrations and the hashes of the cached SPx photos, seeds the guest SPx catalog, verifies both storage buckets and launches the built apps. Logs, PIDs, the OCR cache and sample JPEGs live in the ignored .demo directory.
 - Stop it with `npm run demo:stop`. This stops only the marked app processes and this project's database and Garage containers. Volumes persist.
 - To reproduce from a fresh, separate checkout of this branch, leave all .env files absent. Check that ports 3000, 3001, 3900 and 5433 are free. Use Node 24.18.0 and npm 11.16.0. Run `npm run demo:init` once, then `npm ci`, `npm run demo:fetch-spx`, `npm exec -- playwright install chromium --only-shell`, `npm run verify` and `npm run demo:start`. Initialization refuses existing env files. It creates a new Compose project, local secrets and placeholder S3 settings. First start provisions restricted read/write access to two fresh buckets.
 - For rollback stop the demo and return to your original checkout. Leave the rehearsal volumes and worktree intact. Do not point the original app at the rehearsal database. No schema migrations were modified here.
@@ -28,7 +28,7 @@ The standard `npm run demo:start` runs offline. To try a card missing from the c
 3. With a Google Cloud key restricted to the Vision API, **Search by image** sends the front preview for one Web Detection request. This is independent of the automatic Google credential flow in the standard non-demo backend. Verify provider billing and quotas before enabling it.
 4. Inspect the linked sources. A rank is a sorting score. Search results are suggestions and can be incomplete or wrong. A successful retry replaces that provider's previous review suggestions. Confirming the selected card creates a binder entry and can add a new definition to the catalog.
 
-The isolated backend accepts up to 25 search attempts per process across all sessions and providers. This limits accidental use during a rehearsal. It is not a billing cap. Anyone with access to this local demo can use those requests. Online mode permits outbound HTTPS only to the configured search APIs. External previews and automatic enrichment remain disabled. Use `npm run demo:start` to return to offline mode. The end-to-end test also restarts the apps offline.
+The isolated backend accepts up to 25 search attempts per process across all sessions and providers. Outside local mode the backend allows five attempts per user per minute and 25 attempts per rolling hour per API process. Each instance has its own counter. This limits accidental use during a rehearsal. It is not a billing cap. Anyone with access to this local demo can use those requests. Online mode permits outbound HTTPS only to the configured search APIs. External previews and automatic enrichment remain disabled. Use `npm run demo:start` to return to offline mode. The end-to-end test also restarts the apps offline.
 
 ## One-minute walkthrough
 
@@ -47,9 +47,23 @@ The isolated backend accepts up to 25 search attempts per process across all ses
 | `npm run verify:performance` | Nest and Prisma reads with a fixed guest user and 31 warm samples. |
 | `npm run verify:integration` | Actual object I/O, auth, account isolation, image operations, scans, retries, CSV and expiry. |
 | `npm run verify:e2e` | Fresh Chromium session, scan through persistence after restarting both apps, mobile scan layout and network errors. |
-| `npm run verify:full` | Stop the isolated stack, reinstall, verify, start, check configuration, measure, run integration and browser tests, audit last. |
+| `npm run verify:full` | Stop the isolated stack, reinstall dependencies and the Chromium headless shell, verify, start, check configuration, measure, run integration and browser tests, audit last. |
 
 Integration, browser and full verification create disposable accounts, records and media. The historical benchmark below used 100 synthetic definitions before the SPx import was added. Running tests adds catalog entries and changes subsequent reference counts. Browser screenshots use disposable accounts and local scans and go to the OS temporary directory. Network guards deny nonlocal application TCP and browser requests during the scan test. Package downloads and registry audits need network access. The network guards apply only to the test processes.
+
+## Docker build check
+
+Run `docker compose config -q` and `docker compose build backend frontend` after changing the workspace manifests or Dockerfiles. To check both production builds inside the resulting development images without starting services or connecting to the database, run the following from the isolated worktree.
+
+```bash
+set -e
+for app in frontend backend; do
+  image=$(docker compose config --images | grep -- "-$app$")
+  docker run --rm --network none --user node \
+    -e DATABASE_URL=postgresql://localhost/unused -e NEXT_TELEMETRY_DISABLED=1 \
+    "$image" npm run build -w "apps/$app"
+done
+```
 
 ## Architecture and changes
 
@@ -101,7 +115,7 @@ Nest context plus first database query took 174 ms before and 151 ms after. The 
 
 The local API served 100 distinct decodable images for all 50 checklist entries. After restarting the demo, the guest binder still had 50 entries. The Chromium test opens the gallery, switches views, searches for Jordan, checks the card back and completes a two-sided scan through review and save.
 
-## Final verification status
+## December 29 verification status
 
 | Result | Evidence |
 | --- | --- |
@@ -113,3 +127,10 @@ The local API served 100 distinct decodable images for all 50 checklist entries.
 | Untested | Live external credentials and integrations, production infrastructure, image builds for the Dockerized apps, physical card recognition accuracy and disaster recovery. |
 
 The first browser pass caught invalid signup patterns and remote font requests. Subsequent checks wait for a selectable candidate and network idle before restart. The final full run reached the advisory gate after all functional stages passed.
+
+## December 30 review checks
+
+- `npm run verify` passed 73 backend tests in 18 suites, both type checks and both production builds. ESLint reported three image optimization warnings. Both Docker images built and the isolated container builds above passed.
+- `npm run verify:integration` checks rejected browser origins, upload size and field limits, private catalog previews, guest permissions, duplicate confirmation, both Garage buckets and all 100 fixture images. The transaction test uses PostgreSQL with a stubbed provider. It checks corrected player names, provider-specific replacement, stale confirmation and rollback after a failed copy write.
+- `npm run verify:e2e` checks demo login recovery, guest visibility of a newly scanned copy after logout, image failure and recovery, pagination, review polling and manual selection during discovery. The test removes its own tagged demo copy and scan. It also checks both personal photos across restart.
+- `npm run audit:deps` still exits 1. The installed dependency tree passed. npm reported seven moderate findings overall, six in the production subset and no high or critical findings.

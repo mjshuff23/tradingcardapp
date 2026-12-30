@@ -57,6 +57,8 @@ npm run dev:local
 npm run dev:docker
 ```
 
+Compose mounts the backend source and Prisma directory and the frontend source directories. Dependencies come from the images. Rebuild after changing manifests, the lockfile or build configuration. For explicit seeding, the backend reads the mounted `apps/backend/prisma/seed-data/catalog.json` from a full checkout. The standalone image excludes user data, local browser profiles and seed assets.
+
 ### Full docker dev with rebuild
 
 ```bash

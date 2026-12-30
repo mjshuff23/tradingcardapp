@@ -52,13 +52,17 @@ for (const [k, v] of Object.entries({
   check(infra[k] === v && backend[k] === v, k);
 for (const k of ["S3_ACCESS_KEY", "S3_SECRET_KEY"])
   check(backend[k] && backend[k] === infra[k], k);
+for (const settings of [infra, backend])
+  check(
+    !settings.CARD_DISCOVERY || settings.CARD_DISCOVERY === "false",
+    "CARD_DISCOVERY",
+  );
 for (const k of [
   "TARGET_DATABASE_URL",
   "GOOGLE_APPLICATION_CREDENTIALS",
   "GOOGLE_CLOUD_PROJECT",
   "TAVILY_API_KEY",
   "GOOGLE_VISION_API_KEY",
-  "CARD_DISCOVERY",
   "OPENAI_API_KEY",
 ])
   check(!backend[k] && !infra[k], k);
@@ -75,11 +79,8 @@ check(
 // Refuse writes if Compose is stopped or another project owns these ports.
 function verifyServices() {
   const { execFileSync } = require("node:child_process");
-  for (const [service, port, external] of [
-    ["db", 5432, 5433],
-    ["garage", 3900, 3900],
-  ]) {
-    const address = execFileSync(
+  const compose = (...args) =>
+    execFileSync(
       "docker",
       [
         "compose",
@@ -87,9 +88,7 @@ function verifyServices() {
         join(root, "docker-compose.yml"),
         "-p",
         infra.COMPOSE_PROJECT_NAME,
-        "port",
-        service,
-        String(port),
+        ...args,
       ],
       {
         cwd: root,
@@ -97,6 +96,15 @@ function verifyServices() {
         env: { PATH: process.env.PATH, HOME: process.env.HOME },
       },
     ).trim();
+  const running = compose("ps", "--status", "running", "--services").split(
+    "\n",
+  );
+  for (const [service, port, external] of [
+    ["db", 5432, 5433],
+    ["garage", 3900, 3900],
+  ]) {
+    check(running.includes(service), service + " running");
+    const address = compose("port", service, String(port));
     check(address === "127.0.0.1:" + external, service + " port");
   }
 }

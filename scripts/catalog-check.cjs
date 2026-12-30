@@ -67,7 +67,7 @@ async function run() {
         });
         // Don't replace a collector's selected canonical image.
         if (
-          !d.canonicalImageUrl &&
+          (!d.canonicalImageUrl || /^https?:\/\//i.test(d.canonicalImageUrl)) &&
           !d.canonicalSelectedByUserId &&
           (!(await storage.objectExists(d.canonicalOriginalImageKey, "card")) ||
             !(await storage.objectExists(d.canonicalThumbnailImageKey, "card")))
@@ -108,6 +108,8 @@ async function run() {
         await storage.deleteCardImage(photo.originalKey);
       }
       console.log("Verified 1996 SPx base set, guest copies added:", added);
+    } else if (process.argv[2] === "transactions") {
+      await require("./scan-transaction-check.cjs")(app, db, userId);
     } else if (process.argv[2] === "bench") {
       for (const [label, fn] of Object.entries({
         binder: () =>

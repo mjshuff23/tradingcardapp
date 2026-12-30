@@ -5,6 +5,8 @@ const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const { Client } = require("pg");
 const fs = require("node:fs");
+if (process.argv.length !== 3 || !["browser", "api"].includes(process.argv[2]))
+  throw Error("Expected browser or api");
 verifyServices();
 for (const name of ["backend", "frontend"]) {
   const pid = Number(fs.readFileSync(root + "/.demo/" + name + ".pid", "utf8"));
@@ -34,12 +36,18 @@ async function ok(response) {
     );
   return response.json();
 }
-async function scan(client, both) {
+async function scan(client, both, filename) {
   const { scanId } = await ok(
     await client.post(api + "/scans", {
       multipart: {
         // For the single-image test, use the side with readable text.
-        image: fs.createReadStream(both ? front : back),
+        image: filename
+          ? {
+              name: filename,
+              mimeType: "image/jpeg",
+              buffer: fs.readFileSync(front),
+            }
+          : fs.createReadStream(both ? front : back),
         ...(both ? { backImage: fs.createReadStream(back) } : {}),
       },
     }),
@@ -84,10 +92,10 @@ async function integration() {
     assert.equal(
       extractPageText(
         parse(
-          "<h1>Test</h1><style>hidden</style><script>hidden</script><p>Card</p>",
+          "<h1>Test</h1><style>hidden</style><script>hidden</script><template>Nested <b>value</b></template><p>Card</p>",
         ),
       ),
-      "Test Card",
+      "Test Nested value Card",
     );
     assert.equal((await a.get(origin + "/health")).status(), 200);
     assert.equal((await a.get(origin + "/api/docs")).status(), 200);
@@ -158,7 +166,22 @@ async function integration() {
           headers: { Origin: "https://example.com" },
         })
       ).status(),
-      404,
+      403,
+    );
+    const allowed = await a.get(api + "/auth/me", { headers: { Origin: web } });
+    assert.equal(allowed.headers()["access-control-allow-origin"], web);
+    assert.equal(
+      (
+        await a.post(api + "/auth/signup", {
+          headers: { Origin: "http://localhost:9234" },
+          data: account(),
+        })
+      ).status(),
+      403,
+    );
+    assert.equal(
+      (await ok(await a.get(api + "/auth/me"))).authenticated,
+      false,
     );
     assert.equal((await ok(await demoLogin())).user.isDemo, true);
     assert.equal(
@@ -174,6 +197,14 @@ async function integration() {
       (
         await a.post(api + "/scans/2147483647/confirm", {
           data: { promoteToCanonical: true },
+        })
+      ).status(),
+      400,
+    );
+    assert.equal(
+      (
+        await a.post(api + "/scans/2147483647/confirm", {
+          data: { collectionStatus: "WANTED" },
         })
       ).status(),
       400,
@@ -194,6 +225,29 @@ async function integration() {
       ).status(),
       400,
     );
+    for (const [path, field] of [
+      ["/auth/me/pfp", "image"],
+      ["/cards/1/images/front", "image"],
+      ["/import/cards/csv", "file"],
+      ["/scans", "image"],
+    ]) {
+      const file = {
+        name: field === "image" ? "large.jpg" : "large.csv",
+        mimeType: field === "image" ? "image/jpeg" : "text/csv",
+        buffer: Buffer.alloc(10 * 1024 * 1024 + 1),
+      };
+      const response = await a.post(api + path, {
+        multipart: { [field]: file },
+      });
+      assert.equal(response.status(), 413, path);
+      const extra = await a.post(api + path, {
+        multipart: {
+          unexpected: "extra",
+          [field]: { ...file, buffer: Buffer.alloc(1) },
+        },
+      });
+      assert.equal(extra.status(), 400, path);
+    }
     for (const sample of [front, back]) {
       await ok(
         await a.post(api + "/auth/me/pfp", {
@@ -211,12 +265,14 @@ async function integration() {
       assert.equal((await b.get(url)).status(), 404);
       const search = { data: { provider: "tavily", query: "basketball card" } };
       assert.equal((await b.post(url + "/discover", search)).status(), 404);
-      if (!job.discovery.providers.length) {
+      if (!job.discovery.providers.includes("tavily")) {
         assert.equal((await a.post(url + "/discover", search)).status(), 400);
       }
       assert.equal((await b.get(url + "/image/front")).status(), 404);
       const preview = origin + job.candidates[0].catalogImageUrl;
-      assert((await a.get(preview)).ok());
+      const photo = await a.get(preview);
+      assert(photo.ok());
+      assert.equal(photo.headers()["cache-control"], "private, no-store");
       assert.equal((await b.get(preview)).status(), 404);
       const confirm = () =>
         a.post(url + "/confirm", {
@@ -294,6 +350,162 @@ async function integration() {
     await b.dispose();
   }
 }
+async function demoCopy(page, client) {
+  const file = "rehearsal-" + randomUUID() + ".jpg";
+  const job = await scan(client, true, file);
+  const db = new Client({ connectionString: backend.DATABASE_URL });
+  await db.connect();
+  try {
+    const { id } = await ok(
+      await client.post(api + "/scans/" + job.id + "/confirm", {
+        data: { candidateId: job.candidates[0].id, collectionStatus: "OWNED" },
+      }),
+    );
+    await page.getByRole("button", { name: "Log out" }).click();
+    await page.getByRole("button", { name: "Scan as demo" }).waitFor();
+    assert.equal(
+      (await ok(await client.get(api + "/auth/me"))).authenticated,
+      false,
+    );
+    const card = await ok(await client.get(api + "/cards/" + id));
+    assert.equal(card.record.scanJobId, job.id);
+    await page.goto(web + "/binder");
+    await page.waitForLoadState("networkidle");
+    await page.locator("#binder-search").fill("Jordan");
+    await page.locator("#binder-search").press("Enter");
+    await page
+      .locator('a[href="/cards/' + id + '"]')
+      .getByText("Original scan")
+      .waitFor();
+    await page.getByText("Example", { exact: true }).first().waitFor();
+    await page.waitForLoadState("networkidle");
+    const photo = page.locator('a[href="/cards/' + id + '"] img');
+    await photo.scrollIntoViewIfNeeded();
+    await photo.evaluate((el) => el.decode());
+    await page.goto("about:blank");
+  } finally {
+    // Remove only this run's tagged upload. Never reset the shared guest binder.
+    try {
+      await db.query("BEGIN");
+      const { rows } = await db.query(
+        'SELECT * FROM "ScanJob" WHERE id=$1 AND "sourceFilename"=$2 FOR UPDATE',
+        [job.id, file],
+      );
+      assert.equal(rows.length, 1);
+      await db.query('DELETE FROM "UserCard" WHERE "scanJobId"=$1', [job.id]);
+      await db.query('DELETE FROM "ScanJob" WHERE id=$1', [job.id]);
+      await db.query("COMMIT");
+      const {
+        StorageService,
+      } = require("../apps/backend/dist/storage/storage.service");
+      const storage = new StorageService({ get: (key) => backend[key] });
+      for (const key of [
+        "originalImageKey",
+        "thumbnailImageKey",
+        "backOriginalImageKey",
+        "backThumbnailImageKey",
+      ])
+        await storage.deleteCardImage(rows[0][key]);
+    } finally {
+      await db.end();
+    }
+  }
+}
+async function checkUiFailures(context) {
+  const page = await context.newPage();
+  try {
+    await page.route("**/api/v1/auth/demo", async (route) => {
+      await wait(350);
+      await route.fulfill({
+        status: 503,
+        json: { message: "Demo unavailable" },
+      });
+    });
+    await page.goto(web + "/scan");
+    const button = page.getByRole("button", { name: "Scan as demo" });
+    await button.click();
+    await page
+      .getByRole("button", { name: "Opening scanner…", disabled: true })
+      .first()
+      .waitFor();
+    await page.getByRole("alert").first().waitFor();
+    assert(await button.isEnabled());
+    await page.route("**/api/v1/cards/*/image", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "image/jpeg",
+        body: "invalid",
+      }),
+    );
+    await page.goto(web + "/binder");
+    await page.getByText("No image", { exact: true }).first().waitFor();
+    await page.unroute("**/api/v1/cards/*/image");
+    await page.reload();
+    const first = page.locator('section[aria-label="Card photos"] img').first();
+    await first.evaluate((el) => el.decode());
+    // Exercise a second page without padding the shared binder with fake cards.
+    await page.route("**/api/v1/cards?*", async (route) => {
+      const pageNumber = new URL(route.request().url()).searchParams.get(
+        "page",
+      );
+      const json = await ok(
+        await context.request.get(api + "/cards?pageSize=1&page=" + pageNumber),
+      );
+      json.pagination.total = 101;
+      json.pagination.totalPages = 2;
+      await route.fulfill({ json });
+    });
+    await page.reload();
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await page.getByText("Page 2 of 2").waitFor();
+    await page.getByRole("button", { name: "Previous", exact: true }).click();
+    await page.getByText("Page 1 of 2").waitFor();
+  } finally {
+    await page.close();
+  }
+}
+// Exercise recovery without a real provider request or a shared scan mutation.
+async function checkReviewRecovery(context, job) {
+  const page = await context.newPage();
+  try {
+    const first = job.candidates[0];
+    const second = { ...first, id: -1, score: 0.1, cardNumber: "other" };
+    const fixture = {
+      ...job,
+      discovery: {
+        ...job.discovery,
+        providers: ["tavily"],
+        query: "Michael Jordan",
+      },
+      candidates: [first, second],
+    };
+    let requests = 0;
+    await page.route(api + "/scans/" + job.id, (route) =>
+      ++requests === 1
+        ? route.fulfill({ status: 503, json: { message: "Retry" } })
+        : route.fulfill({ json: fixture }),
+    );
+    let release;
+    const pending = new Promise((resolve) => {
+      release = resolve;
+    });
+    await page.route(api + "/scans/" + job.id + "/discover", async (route) => {
+      await pending;
+      await route.fulfill({ json: fixture });
+    });
+    await page.goto(web + "/review/" + job.id);
+    await page.getByRole("button", { name: "Search web" }).click();
+    await page.getByRole("button", { name: "Searching…" }).waitFor();
+    const selection = page.getByRole("radio").nth(1);
+    await selection.check();
+    release();
+    await page.getByRole("button", { name: "Search web" }).waitFor();
+    assert(await selection.isChecked());
+    assert.equal(requests, 2);
+  } finally {
+    await page.close();
+  }
+}
 async function browserCheck() {
   const browser = await chromium.launch({ headless: true });
   const who = account(),
@@ -341,11 +553,13 @@ async function browserCheck() {
         new URL(page.url()).pathname +
           " " +
           new URL(r.url()).pathname +
-          " failed",
+          " failed " +
+          r.failure()?.errorText,
       );
   });
   page.setDefaultTimeout(15000);
   try {
+    await checkUiFailures(context);
     await page.goto(web + "/binder");
     const photos = page.locator('section[aria-label="Card photos"] img');
     await photos.nth(49).waitFor({ state: "attached" });
@@ -404,8 +618,7 @@ async function browserCheck() {
       ),
     );
     await shot("demo-scanner-mobile");
-    await page.getByRole("button", { name: "Log out" }).click();
-    await startDemo.waitFor();
+    await demoCopy(page, client);
     await page.setViewportSize({ width: 1440, height: 960 });
     await page.goto(web + "/signup");
     await page.getByRole("button", { name: "Demo login" }).waitFor();
@@ -458,6 +671,7 @@ async function browserCheck() {
       .waitFor({ timeout: 60000 });
     const job = await ok(await client.get(api + "/scans/" + id));
     verifyScan(job);
+    await checkReviewRecovery(context, job);
     for (const side of ["front", "back"])
       await page.getByAltText("Uploaded " + side).evaluate((el) => el.decode());
     await page
@@ -490,8 +704,15 @@ async function browserCheck() {
       assert.equal(await page.locator("nextjs-portal").count(), 0);
       const saved = await ok(await client.get(detail));
       assert.equal(saved.record.notes, correction);
+      assert.equal(
+        await page.getByText("Original scan", { exact: true }).count(),
+        0,
+      );
       assert.equal(saved.collectionStatus, "OWNED");
-      assert((await client.get(origin + saved.imageUrl)).ok());
+      for (const photo of [saved.personalImageUrl, saved.backImageUrl]) {
+        assert(photo?.startsWith("/api/v1/cards/"));
+        assert((await client.get(origin + photo)).ok());
+      }
       assert.equal(
         (await ok(await client.get(api + "/cards"))).pagination.total,
         1,

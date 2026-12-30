@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Only for a newly created, isolated demo project. Never print key material.
+# Only for the isolated demo project. Never print key material.
 set -euo pipefail
 umask 077
 node -e "require('./scripts/fixture.cjs').verifyServices()"
 export COMPOSE_PROJECT_NAME=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' .env)
 unset COMPOSE_FILE
-garage() { docker compose exec -T garage /garage "$@"; }
+garage() { docker compose exec -T garage /garage "$@" | sed -E $'s/\\x1B\\[[0-9;]*[[:alpha:]]//g'; }
 status=$(garage status)
 if grep -q 'NO ROLE ASSIGNED' <<<"$status"; then
   node_id=$(awk '/^[0-9a-f]{16}/{print $1;exit}' <<<"$status")

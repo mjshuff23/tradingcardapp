@@ -11,14 +11,16 @@ for (const [cmd, ...args] of [
     encoding: "utf8",
     maxBuffer: 32 * 1024 * 1024,
   });
-  const data = JSON.parse(result.stdout || "{}");
-  if (
-    result.error ||
-    data.error ||
-    result.status === null ||
-    (!result.stdout && result.status !== 0)
-  )
-    throw Error("npm " + label + " unavailable");
+  const message = "npm " + label + " unavailable";
+  if (result.error || result.status === null || !result.stdout)
+    throw Error(message, { cause: result.error });
+  let data;
+  try {
+    data = JSON.parse(result.stdout);
+  } catch (cause) {
+    throw Error(message + " (invalid JSON)", { cause });
+  }
+  if (!data || data.error) throw Error(message);
   if (cmd === "audit") {
     if (!data.metadata?.vulnerabilities) throw Error("No audit results");
     console.log(label, data.metadata.vulnerabilities);
@@ -36,14 +38,12 @@ for (const [cmd, ...args] of [
   } else {
     console.table(
       Object.entries(data).flatMap(([name, entries]) =>
-        [entries]
-          .flat()
-          .map(({ current, wanted, latest }) => ({
-            name,
-            current,
-            wanted,
-            latest,
-          })),
+        [entries].flat().map(({ current, wanted, latest }) => ({
+          name,
+          current,
+          wanted,
+          latest,
+        })),
       ),
     );
     if (result.status > 1) process.exitCode = 1;

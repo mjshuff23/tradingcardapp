@@ -6,9 +6,10 @@ COPY package.json package-lock.json ./
 COPY apps/frontend/package.json apps/frontend/package.json
 
 COPY apps/backend/package.json apps/backend/package.json
-RUN npm install -g npm@11.16.0 && npm ci
+RUN npm install -g npm@11.16.0 && npm ci --workspace=apps/frontend
 
-COPY apps/frontend apps/frontend
+COPY --chown=node:node apps/frontend apps/frontend
+RUN chown node:node /app/apps/frontend
 
 EXPOSE 3000
 
