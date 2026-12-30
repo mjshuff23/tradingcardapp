@@ -374,11 +374,12 @@ function Binder({ preferenceKey }: { preferenceKey: string | null }) {
     q: '',
     queryMode: 'text',
     filter: 'ALL',
-    sortBy: stored?.sortBy ?? 'updatedAt',
-    sortDirection: stored?.sortDirection ?? 'desc',
+    sortBy: stored?.sortBy ?? (authenticated ? 'updatedAt' : 'cardNumber'),
+    sortDirection: stored?.sortDirection ?? (authenticated ? 'desc' : 'asc'),
   });
   const [queryState, setQueryState] = useState(initialQuery);
   const [visibleColumns, setVisibleColumns] = useState(() => sanitizeVisibleColumns(stored?.visibleColumns));
+  const [showPhotos, setShowPhotos] = useState(!authenticated);
   const [cards, setCards] = useState<CardListItem[]>([]);
   const [busy, setBusy] = useState(Boolean(preferenceKey));
   const [error, setError] = useState<string | null>(null);
@@ -412,6 +413,7 @@ function Binder({ preferenceKey }: { preferenceKey: string | null }) {
 
   const fetchCards = (nextState: BinderQueryState) =>
     listCards({
+      pageSize: 100,
       q: nextState.q || undefined,
       collectionStatus: nextState.filter,
       queryMode: nextState.queryMode,
@@ -540,7 +542,7 @@ function Binder({ preferenceKey }: { preferenceKey: string | null }) {
         key: 'image',
         label: 'Image',
         render: (card) => (
-          <div className="w-20 min-w-[5rem]">
+          <div className="mx-auto w-20 min-w-[5rem]">
             <CardImage alt={`${card.title} thumbnail`} src={card.imageUrl} />
           </div>
         ),
@@ -825,6 +827,80 @@ function Binder({ preferenceKey }: { preferenceKey: string | null }) {
     );
   };
 
+  const set = cards[0]?.definition.cardSet;
+  const setTitle = set && cards.every((card) => card.definition.cardSet?.id === set.id)
+    ? [set.yearManufactured, set.brand, set.setName].filter(Boolean).join(' ')
+    : null;
+
+  if (showPhotos) {
+    return (
+      <AppShell>
+        <Head>
+          <title>Binder | Trading Card App</title>
+        </Head>
+        <div className={pageStackClass}>
+          <div className={cn(sectionHeaderClass, 'sm:items-center')}>
+            <div>
+              <p className="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-[var(--accent-strong)]">
+                {authenticated ? 'My binder' : 'Demo binder'} · {total} {total === 1 ? 'card' : 'cards'}
+              </p>
+              <h1 className="text-3xl font-semibold tracking-[-0.05em] text-[var(--text)] [font-family:var(--font-display)] sm:text-5xl">
+                {setTitle || 'Card gallery'}
+              </h1>
+            </div>
+            <div className={actionRowClass}>
+              <button className={secondaryButtonClass} type="button" onClick={() => setShowPhotos(false)}>
+                Inventory view
+              </button>
+              <Link className={primaryButtonClass} href={authenticated ? '/scan' : '/login'}>
+                {authenticated ? 'Scan a card' : 'Log in to scan'}
+              </Link>
+            </div>
+          </div>
+          <form className="flex items-center gap-3" onSubmit={handleSearch}>
+            <input
+              aria-label="Search binder"
+              className={cn(inputClass, 'min-w-0')}
+              id="binder-search"
+              placeholder="Player, set or card number"
+              type="search"
+              value={queryState.q}
+              onChange={(event) => setQueryState({ ...queryState, q: event.target.value })}
+            />
+            <button className={secondaryButtonClass} type="submit" disabled={busy}>
+              {busy ? 'Loading…' : 'Search'}
+            </button>
+          </form>
+          {error ? <p className={messageClass('error')}>{error}</p> : null}
+          {!busy && !loading && !error && !cards.length ? (
+            <p className={messageClass()}>No matching cards. Try a different search or change the inventory filters.</p>
+          ) : null}
+          <section aria-label="Card photos" className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 lg:gap-x-6">
+            {cards.map((card) => (
+              <Link
+                key={card.id}
+                href={`/cards/${card.id}`}
+                className="group min-w-0 rounded-lg focus-visible:outline-offset-4"
+              >
+                <CardImage src={card.imageUrl} alt={`${card.title} thumbnail`} />
+                <div className="mt-3 flex items-baseline gap-2">
+                  {card.definition.cardNumber ? (
+                    <span className="text-xs font-semibold tabular-nums text-[var(--accent-strong)]">
+                      #{card.definition.cardNumber}
+                    </span>
+                  ) : null}
+                  <span className="font-semibold tracking-tight text-[var(--text)] group-hover:underline">
+                    {setTitle ? card.definition.name : card.title}
+                  </span>
+                </div>
+              </Link>
+            ))}
+          </section>
+        </div>
+      </AppShell>
+    );
+  }
+
   return (
     <AppShell>
       <Head>
@@ -834,13 +910,16 @@ function Binder({ preferenceKey }: { preferenceKey: string | null }) {
       <div className={pageStackClass}>
         <PageHeader
           eyebrow="Inventory"
-          title="Search the inventory like a collection, not a flat spreadsheet."
-          description="The binder route now behaves like a real inventory surface: richer card metadata, sortable rows, a customizable desktop table, and quick filters that turn details into the next view."
+          title="Card inventory"
+          description="Search by player, set or card number. Select a column heading to sort your collection."
           actions={
             <div className={actionRowClass}>
               <Link className={primaryButtonClass} href={authenticated ? '/scan' : '/login'}>
                 {authenticated ? 'Scan a card' : 'Log in to scan'}
               </Link>
+              <button className={secondaryButtonClass} type="button" onClick={() => setShowPhotos(true)}>
+                Photo view
+              </button>
               <StatusPill
                 label={
                   authenticated
@@ -1081,7 +1160,10 @@ function Binder({ preferenceKey }: { preferenceKey: string | null }) {
                     {visibleColumnConfig.map((column) => (
                       <td
                         key={`${card.id}-${column.key}`}
-                        className="border-b border-[var(--border)] px-4 py-4 first:pl-6 last:pr-6"
+                        className={cn(
+                          'border-b border-[var(--border)] px-4 py-4 first:pl-6 last:pr-6',
+                          column.key === 'image' && 'align-middle',
+                        )}
                       >
                         {column.render(card)}
                       </td>

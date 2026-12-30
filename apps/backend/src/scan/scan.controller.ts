@@ -119,6 +119,27 @@ export class ScanController {
     res.send(image.buffer);
   }
 
+  @Get(":scanId/candidates/:candidateId/catalog-image")
+  @ApiOperation({
+    summary: "Get the shared catalog thumbnail for a scan match",
+  })
+  @ApiNotFoundResponse({ description: "Catalog image or match not found." })
+  async getCatalogImage(
+    @Param("scanId", ParseIntPipe) scanId: number,
+    @Param("candidateId", ParseIntPipe) candidateId: number,
+    @CurrentUser() user: User,
+    @Res() res: Response,
+  ) {
+    const image = await this.scanService.getCatalogImage(
+      scanId,
+      candidateId,
+      user.id,
+    );
+    res.setHeader("Content-Type", image.contentType);
+    res.setHeader("Cache-Control", "private, no-store");
+    res.send(image.buffer);
+  }
+
   @Get(":scanId/candidates/:candidateId/preview-image")
   @ApiOperation({
     summary: "Get trusted proxied preview image for a scan candidate hint",

@@ -39,6 +39,14 @@ import {
   totalStructuredHintCount,
 } from "./scan-diagnostics.util";
 
+function catalogId(diagnostics: Prisma.JsonValue) {
+  const reference = (diagnostics as ScanCandidateDiagnostics | null)?.reference;
+  return reference?.source === "catalog_card" &&
+    typeof reference.fromDefinitionId === "string"
+    ? reference.fromDefinitionId
+    : null;
+}
+
 type CandidateReference = {
   name: string;
   set: string | null;
@@ -211,6 +219,15 @@ export class ScanService {
       throw new NotFoundException("Scan not found.");
     }
 
+    const ids = scanJob.candidates
+      .map((candidate) => catalogId(candidate.diagnostics))
+      .filter((id) => id !== null);
+    const previews = ids.length
+      ? await this.prisma.cardDefinition.findMany({
+          where: { id: { in: ids }, canonicalThumbnailImageKey: { not: null } },
+          select: { id: true },
+        })
+      : [];
     const enrichedCandidates = await Promise.all(
       scanJob.candidates.map(async (candidate) => {
         const sourceHints = this.normalizeSourceHints(candidate.sourceHints);
@@ -222,6 +239,11 @@ export class ScanService {
           );
         return {
           ...candidate,
+          catalogImageUrl: previews.some(
+            ({ id }) => id === catalogId(candidate.diagnostics),
+          )
+            ? `/api/v1/scans/${scanId}/candidates/${candidate.id}/catalog-image`
+            : null,
           sourceHints: enrichedSourceHints,
         };
       }),
@@ -268,6 +290,24 @@ export class ScanService {
     }
 
     return this.storageService.readImage(key);
+  }
+
+  async getCatalogImage(scanId: number, candidateId: number, userId: string) {
+    const candidate = await this.prisma.scanCandidate.findFirst({
+      where: { id: candidateId, scanJobId: scanId, scanJob: { userId } },
+      select: { diagnostics: true },
+    });
+    const id = candidate && catalogId(candidate.diagnostics);
+    if (!id) throw new NotFoundException("Catalog match not found.");
+    const definition = await this.prisma.cardDefinition.findUnique({
+      where: { id },
+      select: { canonicalThumbnailImageKey: true },
+    });
+    if (!definition?.canonicalThumbnailImageKey)
+      throw new NotFoundException("Catalog image not found.");
+    return this.storageService.readCanonicalCardImage(
+      definition.canonicalThumbnailImageKey,
+    );
   }
 
   async getCandidatePreviewImage(

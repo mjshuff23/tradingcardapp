@@ -19,7 +19,7 @@ Roadmap from MVP to end-state is documented in `roadmap.md`.
 
 ## Isolated local rehearsal
 
-Use the [local runbook and audit results](LOCAL-AUDIT.md) for synthetic data,
+Use the [local runbook and audit results](LOCAL-AUDIT.md) for the 1996 SPx photo set,
 offline OCR, compiled app startup and end-to-end checks. Run that procedure in a
 fresh worktree **before** manually creating any environment files.
 

@@ -20,7 +20,7 @@ const {
 const {
   DEFAULT_LOCAL_USER,
 } = require("../apps/backend/dist/common/catalog-normalization.util");
-const sharp = require("sharp");
+const { cards, readPhoto } = require("./spx.cjs");
 async function run() {
   const start = performance.now();
   const app = await NestFactory.createApplicationContext(AppModule, {
@@ -39,61 +39,75 @@ async function run() {
       Math.round(performance.now() - start),
     );
     if (process.argv[2] === "seed") {
+      // Validate the complete, reviewed set before changing the demo.
+      const samples = cards.map((card) => ({
+        ...card,
+        front: readPhoto(card, "front"),
+        back: readPhoto(card, "back"),
+      }));
+      const storage = app.get(StorageService);
+      const index = app.get(CatalogIndexService);
       await db.user.upsert({
         where: { id: userId },
         create: DEFAULT_LOCAL_USER,
         update: {},
       });
-      const index = app.get(CatalogIndexService);
-      for (let i = 1; i <= 100; i++) {
+      let added = 0;
+      for (const { number, player, front, back } of samples) {
         const { cardDefinition: d } = await index.upsertCatalogNodes({
-          name: i === 46 ? "Alex Rivera" : "Demo Player " + i,
-          player: i === 46 ? "Alex Rivera" : "Demo Player " + i,
+          name: player,
+          player,
           year: 1996,
           brand: "Upper Deck",
           set: "1996 Upper Deck SPx",
           setName: "SPx",
           sport: "Basketball",
-          cardNumber: String(i),
+          cardNumber: number,
           variant: "Base",
         });
+        // Don't replace a collector's selected canonical image.
         if (
-          !(await db.userCard.findFirst({
-            where: { userId, cardDefinitionId: d.id },
-          }))
-        )
-          await db.userCard.create({
-            data: { userId, cardDefinitionId: d.id },
+          !d.canonicalImageUrl &&
+          !d.canonicalSelectedByUserId &&
+          (!(await storage.objectExists(d.canonicalOriginalImageKey, "card")) ||
+            !(await storage.objectExists(d.canonicalThumbnailImageKey, "card")))
+        ) {
+          const photo = await storage.uploadCanonicalCardImage(
+            front,
+            "front.jpg",
+          );
+          await db.cardDefinition.update({
+            where: { id: d.id },
+            data: {
+              canonicalOriginalImageKey: photo.originalKey,
+              canonicalThumbnailImageKey: photo.thumbnailKey,
+              canonicalSelectedAt: new Date(),
+              metadata: {
+                ...d.metadata,
+                imageSource: "https://imhcollection.com/1996SPX.html",
+              },
+            },
           });
+        }
+        const where = { userId, cardDefinitionId: d.id };
+        const existing = await db.userCard.findFirst({ where });
+        if (
+          existing &&
+          (await storage.objectExists(existing.backImageKey, "card"))
+        )
+          continue;
+        const photo = await storage.uploadCardImage(back, "back.jpg");
+        // UserCard has one slot for the reverse. Keep the original in the local download.
+        const data = { backImageKey: photo.thumbnailKey };
+        if (existing) {
+          await db.userCard.update({ where: { id: existing.id }, data });
+        } else {
+          await db.userCard.create({ data: { ...where, ...data } });
+          added++;
+        }
+        await storage.deleteCardImage(photo.originalKey);
       }
-      require("node:fs").mkdirSync(root + "/.demo", {
-        recursive: true,
-        mode: 0o700,
-      });
-      for (const [side, lines] of Object.entries({
-        front: ["1996 UPPER DECK", "SPX BASKETBALL", "ALEX RIVERA", "CARD #46"],
-        back: ["CARD #46", "ALEX RIVERA", "1996 UPPER DECK", "SPX BASKETBALL"],
-      })) {
-        const svg =
-          '<svg width="1000" height="1400" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="white"/>' +
-          lines
-            .map(
-              (s, i) =>
-                '<text x="500" text-anchor="middle" y="' +
-                (160 + i * 345) +
-                '" font-family="DejaVu Sans" font-size="83" font-weight="bold">' +
-                s +
-                "</text>",
-            )
-            .join("") +
-          "</svg>";
-        await sharp(Buffer.from(svg))
-          .jpeg({ quality: 97 })
-          .toFile(root + "/.demo/" + side + ".jpg");
-      }
-      console.log(
-        "Seeded 100 synthetic definitions and generated front/back JPEGs",
-      );
+      console.log("Verified 1996 SPx base set, guest copies added:", added);
     } else if (process.argv[2] === "bench") {
       for (const [label, fn] of Object.entries({
         binder: () =>
@@ -118,7 +132,7 @@ async function run() {
       }
     } else {
       const service = app.get(StorageService),
-        bytes = require("node:fs").readFileSync(root + "/.demo/front.jpg");
+        bytes = readPhoto(cards[0], "front");
       for (const kind of ["Profile", "Card"]) {
         const img = await service["upload" + kind + "Image"](
           bytes,

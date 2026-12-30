@@ -260,7 +260,9 @@ export default function ReviewScanPage() {
                       <div className="mt-6 grid gap-4">
                         {scan.candidates.map((candidate) => {
                           const previewImageUrl = toAbsoluteApiUrl(
-                            candidate.sourceHints?.find((hint) => hint.imageUrl)?.imageUrl ?? null,
+                            candidate.catalogImageUrl ??
+                              candidate.sourceHints?.find((hint) => hint.imageUrl)?.imageUrl ??
+                              null,
                           );
 
                           return (
@@ -283,6 +285,9 @@ export default function ReviewScanPage() {
                                   onChange={() => setSelectedCandidateId(candidate.id)}
                                 />
                                 <CardImage alt={`${candidate.name} preview`} src={previewImageUrl} />
+                                {candidate.catalogImageUrl ? (
+                                  <span className="text-center text-xs text-[var(--muted)]">Catalog photo</span>
+                                ) : null}
                               </div>
 
                               <div className="min-w-0">

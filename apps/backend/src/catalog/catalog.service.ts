@@ -766,7 +766,7 @@ export class CatalogService {
     const cardSet = definition.cardSet;
     const title = [
       cardSet?.yearManufactured ?? null,
-      definition.player,
+      definition.player === definition.name ? null : definition.player,
       definition.name,
     ]
       .filter(Boolean)

@@ -16,8 +16,8 @@ for (const name of ["backend", "frontend"]) {
 const web = "http://localhost:3000";
 const origin = "http://localhost:3001";
 const api = origin + "/api/v1";
-const front = root + "/.demo/front.jpg",
-  back = root + "/.demo/back.jpg";
+const front = root + "/.demo/spx/008A.jpg",
+  back = root + "/.demo/spx/008B.jpg";
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 function account() {
   const username = "test_" + randomUUID().slice(0, 8);
@@ -38,7 +38,8 @@ async function scan(client, both) {
   const { scanId } = await ok(
     await client.post(api + "/scans", {
       multipart: {
-        image: fs.createReadStream(front),
+        // For the single-image test, use the side with readable text.
+        image: fs.createReadStream(both ? front : back),
         ...(both ? { backImage: fs.createReadStream(back) } : {}),
       },
     }),
@@ -59,8 +60,10 @@ function verifyScan(job, both = true) {
   assert.equal(job.diagnostics.ocr.usedFallback, false);
   assert.equal(job.diagnostics.ocr.provider, "tesseract");
   assert.deepEqual(job.diagnostics.lookup.providersUsed, []);
-  assert.match(job.ocrText, /rivera/i);
-  assert.equal(job.candidates[0].player, "Alex Rivera");
+  assert.match(job.ocrText, /jordan/i);
+  assert.equal(job.candidates[0].player, "Michael Jordan");
+  assert.equal(job.candidates[0].cardNumber, "8");
+  assert(job.candidates[0].catalogImageUrl);
   assert(
     job.candidates[0].diagnostics?.ranking &&
       typeof job.candidates[0].validationScore === "number",
@@ -95,6 +98,35 @@ async function integration() {
       ),
     );
     assert.equal(guest.items.length, 10);
+    const binder = await ok(
+      await a.get(
+        api + "/cards?pageSize=100&sortBy=cardNumber&sortDirection=asc",
+      ),
+    );
+    const manifest = require("./spx-1996.json");
+    assert.equal(binder.pagination.total, 50);
+    const unique = new Set();
+    for (const [i, card] of binder.items.entries()) {
+      const expected = manifest[i];
+      assert.equal(card.definition.player, expected.player);
+      assert.equal(card.definition.cardNumber, expected.number);
+      assert.equal(card.title, "1996 · " + expected.player);
+      for (const url of [card.imageUrl, card.backImageUrl]) {
+        assert(url?.startsWith("/api/v1/cards/"));
+        const photo = await a.get(origin + url);
+        assert(photo.ok());
+        const bytes = await photo.body();
+        await require("sharp")(bytes).stats();
+        unique.add(
+          require("node:crypto")
+            .createHash("sha256")
+            .update(bytes)
+            .digest("hex"),
+        );
+      }
+    }
+    assert.equal(unique.size, 100);
+    console.log("50 SPx records, 100 distinct decoded images");
     assert(
       !(
         "access-control-allow-origin" in
@@ -133,6 +165,9 @@ async function integration() {
       const url = api + "/scans/" + job.id;
       assert.equal((await b.get(url)).status(), 404);
       assert.equal((await b.get(url + "/image/front")).status(), 404);
+      const preview = origin + job.candidates[0].catalogImageUrl;
+      assert((await a.get(preview)).ok());
+      assert.equal((await b.get(preview)).status(), 404);
       const confirm = () =>
         a.post(url + "/confirm", {
           data: {
@@ -164,7 +199,7 @@ async function integration() {
       assert.equal(edited.record.notes, "checked copy");
     }
     const copies = await ok(
-      await a.get(api + "/cards?q=Rivera&collectionStatus=OWNED"),
+      await a.get(api + "/cards?q=Jordan&collectionStatus=OWNED"),
     );
     assert.equal(copies.pagination.total, 2);
     assert.equal(new Set(copies.items.map((x) => x.definition.id)).size, 1);
@@ -175,7 +210,7 @@ async function integration() {
             name: "demo.csv",
             mimeType: "text/csv",
             buffer: Buffer.from(
-              "name,collectionStatus,imageUrl\nSample Wish,WANTED,https://invalid.example/image\nSample Owned,OWNED,\n,OWNED,\n",
+              "name,collectionStatus,imageUrl\nPikachu WOTC Promo #1,WANTED,https://invalid.example/image\nMewtwo WOTC Promo #3,OWNED,\n,OWNED,\n",
             ),
           },
         },
@@ -187,7 +222,7 @@ async function integration() {
       await a.get(api + "/cards?collectionStatus=WANTED"),
     );
     assert.equal(wanted.items.length, 1);
-    assert.equal(wanted.items[0].definition.name, "Sample Wish");
+    assert.equal(wanted.items[0].definition.name, "Pikachu WOTC Promo #1");
     const card = await ok(await a.get(api + "/cards/" + wanted.items[0].id));
     assert.equal(card.collectionStatus, "WANTED");
     await db.connect();
@@ -261,6 +296,34 @@ async function browserCheck() {
   });
   page.setDefaultTimeout(15000);
   try {
+    await page.goto(web + "/binder");
+    const photos = page.locator('section[aria-label="Card photos"] img');
+    await photos.nth(49).waitFor({ state: "attached" });
+    assert.equal(await photos.count(), 50);
+    await page.waitForLoadState("networkidle");
+    await photos.first().evaluate((el) => el.decode());
+    await shot("spx-binder");
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    await shot("spx-mobile");
+    await page.getByRole("button", { name: "Inventory view" }).click();
+    await page.locator("article img[alt$=thumbnail]").first().waitFor();
+    await page.setViewportSize({ width: 1440, height: 960 });
+    assert.equal(await page.locator("tbody img[alt$=thumbnail]").count(), 50);
+    await page.getByRole("button", { name: "Photo view" }).click();
+    await page.locator("#binder-search").fill("Jordan");
+    await page.locator("#binder-search").press("Enter");
+    await photos.nth(1).waitFor({ state: "detached" });
+    await page.getByAltText("1996 · Michael Jordan thumbnail").click();
+    await page
+      .getByAltText("1996 · Michael Jordan back")
+      .evaluate((el) => el.decode());
+    await page.waitForLoadState("networkidle");
+    await shot("spx-detail");
     await page.goto(web + "/signup");
     await page.getByText("Demo collection", { exact: true }).first().waitFor();
     await page.fill("#username", who.username);
@@ -314,6 +377,9 @@ async function browserCheck() {
     verifyScan(job);
     for (const side of ["front", "back"])
       await page.getByAltText("Uploaded " + side).evaluate((el) => el.decode());
+    await page
+      .getByAltText("Michael Jordan preview")
+      .evaluate((el) => el.decode());
     await shot("review");
     await page.getByText("Continue to finalize").click();
     await page.waitForURL(/finalize/);
@@ -330,10 +396,10 @@ async function browserCheck() {
     async function binder() {
       await page.goto(web + "/binder");
       await page.reload();
-      await page.locator("#binder-search").fill("Rivera");
+      await page.locator("#binder-search").fill("Jordan");
       await page.locator("#binder-search").press("Enter");
       await page
-        .getByText(/Alex Rivera/i)
+        .getByText(/Michael Jordan/i)
         .first()
         .waitFor();
       await page.waitForLoadState("networkidle");

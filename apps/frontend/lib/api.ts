@@ -49,6 +49,7 @@ export type ValidationHint = {
 };
 
 export type ScanCandidate = {
+  catalogImageUrl?: string | null;
   id: number;
   name: string;
   set: string | null;
@@ -479,6 +480,7 @@ export async function getCardTaxonomy(): Promise<CardTaxonomy> {
 }
 
 export async function listCards(params: {
+  pageSize?: number;
   q?: string;
   collectionStatus?: CollectionStatus | 'ALL';
   queryMode?: CardQueryMode;
@@ -493,6 +495,10 @@ export async function listCards(params: {
 
   if (params.collectionStatus && params.collectionStatus !== 'ALL') {
     searchParams.set('collectionStatus', params.collectionStatus);
+  }
+
+  if (params.pageSize) {
+    searchParams.set('pageSize', String(params.pageSize));
   }
 
   if (params.queryMode) {

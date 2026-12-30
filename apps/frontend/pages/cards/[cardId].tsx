@@ -713,7 +713,7 @@ export default function CardDetailPage() {
                     </div>
                   </div>
 
-                  <div className="mt-6 grid gap-4 lg:grid-cols-3">
+                  <div className={cn('mt-6 grid gap-4', authenticated ? 'lg:grid-cols-3' : 'sm:grid-cols-2')}>
                     <div className={cn(softSurfaceClass, 'p-4')}>
                       <h3 className={fieldLabelClass}>Front / primary</h3>
                       <CardImage alt={`${card.title} front`} src={card.frontImageUrl ?? card.imageUrl} />
@@ -768,10 +768,10 @@ export default function CardDetailPage() {
                       ) : null}
                     </div>
 
-                    <div className={cn(softSurfaceClass, 'p-4')}>
-                      <h3 className={fieldLabelClass}>Canonical fallback</h3>
-                      <CardImage alt={`${card.title} canonical`} src={card.canonicalImageUrl} />
-                      {authenticated ? (
+                    {authenticated ? (
+                      <div className={cn(softSurfaceClass, 'p-4')}>
+                        <h3 className={fieldLabelClass}>Canonical fallback</h3>
+                        <CardImage alt={`${card.title} canonical`} src={card.canonicalImageUrl} />
                         <div className={cn(actionRowClass, 'mt-4')}>
                           <label className={cn(secondaryButtonClass, fileButtonClass)}>
                             <input
@@ -794,8 +794,8 @@ export default function CardDetailPage() {
                             Clear
                           </button>
                         </div>
-                      ) : null}
-                    </div>
+                      </div>
+                    ) : null}
                   </div>
                 </section>
 

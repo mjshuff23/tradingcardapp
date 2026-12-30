@@ -6,17 +6,23 @@ The isolated project runs compiled Next.js and NestJS on the host with PostgreSQ
 
 From the prepared rehearsal worktree, open [the app](http://localhost:3000), [health](http://localhost:3001/health) or [API docs](http://localhost:3001/api/docs). Use localhost consistently for the browser and API. The client adds /api/v1. Database and S3 are on loopback ports 5433 and 3900. Garage administration stays inside Docker.
 
-- Start or restart the existing rehearsal with `npm run demo:start`. It verifies the migration state, seeds only the synthetic catalog, checks both storage buckets and launches the built apps. Logs, PIDs, the OCR cache and sample JPEGs live in the ignored .demo directory.
+- Start or restart the existing rehearsal with `npm run demo:start`. It checks the migrations and cached scans, seeds the guest SPx catalog, verifies both storage buckets and launches the built apps. Logs, PIDs, the OCR cache and sample JPEGs live in the ignored .demo directory.
 - Stop it with `npm run demo:stop`. This stops only the marked app processes and this project's database and Garage containers. Volumes persist.
-- To reproduce from a fresh, separate checkout of this branch, leave all .env files absent. Check that ports 3000, 3001, 3900 and 5433 are free. Use Node 24.18.0 and npm 11.16.0. Run `npm run demo:init` once, then `npm ci`, `npm exec -- playwright install chromium --only-shell`, `npm run verify` and `npm run demo:start`. Initialization refuses existing env files. It creates a new Compose project, local secrets and placeholder S3 settings. First start provisions restricted read/write access to two fresh buckets.
+- To reproduce from a fresh, separate checkout of this branch, leave all .env files absent. Check that ports 3000, 3001, 3900 and 5433 are free. Use Node 24.18.0 and npm 11.16.0. Run `npm run demo:init` once, then `npm ci`, `npm run demo:fetch-spx`, `npm exec -- playwright install chromium --only-shell`, `npm run verify` and `npm run demo:start`. Initialization refuses existing env files. It creates a new Compose project, local secrets and placeholder S3 settings. First start provisions restricted read/write access to two fresh buckets.
 - For rollback stop the demo and return to your original checkout. Leave the rehearsal volumes and worktree intact. Do not point the original app at the rehearsal database. No schema migrations were modified here.
+
+## Guest binder
+
+The demo uses the 50-card 1996 Upper Deck SPx basketball base set. The [Card Images Project checklist](https://images.oldbaseball.com/Mobile/ShowSet.php?era=Vintage&fileset=1996+SPx&format=Thumbnail&genre=Basketball&setname=1996+SPx) supplies names and numbers. Both sides come from the [IMH Collection gallery](https://imhcollection.com/1996SPX.html). These are third-party reference scans. The guest collection does not represent the contents or condition of a signed-in collector's binder.
+
+Only the explicit `npm run demo:fetch-spx` download step uses the public gallery. It caches files under the ignored `.demo/spx` directory. The manifest pins each reviewed JPEG by SHA-256. Keep the images local and check permission before any public distribution. The seed uses the existing shared front thumbnail and a guest copy's back image. It preserves signed-in collections. Use a fresh project if upgrading from the older synthetic benchmark so its test definitions stay out of the scan candidates.
 
 ## One-minute walkthrough
 
-1. **0–10 seconds** — Browse the guest binder, then sign in to a disposable account or create one. The guest catalog is synthetic.
-2. **10–25 seconds** — On Scan, choose `.demo/front.jpg` and `.demo/back.jpg` from this worktree. Explain why both sides matter for noisy lettering and card numbers. Submit.
-3. **25–40 seconds** — Show the OCR text and the Alex Rivera #46 candidate, a fictional 1996 Upper Deck SPx example. The two uploaded images are local. Zero web evidence links and no external candidate preview are expected. A high match score on this fixture does not measure general accuracy.
-4. **40–60 seconds** — Continue to finalize, add a correction in Notes, keep images, save as Owned, then open Binder, search Rivera and refresh. Explain that retrying one confirmation returns HTTP 409 while another scan can represent another physical copy.
+1. Open the guest [photo view](http://localhost:3000/binder). Search Jordan and open #8 to show the front and back. Inventory view keeps the adjustable columns and filters.
+2. Sign into a disposable account. On Scan, choose `.demo/spx/008A.jpg` as the front and `.demo/spx/008B.jpg` as the back. To try a different card, use its three-digit number with the same suffixes.
+3. Compare the OCR output with the local catalog match and its shared photo. The back gives Tesseract readable text. No external lookup runs during the scan. A match on a gallery scan does not measure accuracy on phone photos.
+4. Continue to finalize, add notes, keep images and save as Owned. Search Jordan in the signed-in binder and refresh. Each new scan can represent a separate physical copy.
 
 ## Repeatable checks
 
@@ -30,7 +36,7 @@ From the prepared rehearsal worktree, open [the app](http://localhost:3000), [he
 | `npm run verify:e2e` | Fresh Chromium session, scan through persistence after restarting both apps, mobile scan layout and network errors. |
 | `npm run verify:full` | Stop the isolated stack, reinstall, verify, start, check configuration, measure, run integration and browser tests, audit last. |
 
-Integration, browser and full verification create disposable accounts, records and media. Use a fresh project to repeat the exact 100-definition benchmark. Running tests adds catalog entries and changes subsequent reference counts. Browser screenshots use synthetic data and go to the OS temporary directory. Network guards deny nonlocal application TCP and browser requests during the scan test. Package downloads and registry audits need network access. The network guards apply only to the test processes.
+Integration, browser and full verification create disposable accounts, records and media. The historical benchmark below used 100 synthetic definitions before the SPx import was added. Running tests adds catalog entries and changes subsequent reference counts. Browser screenshots use disposable accounts and local scans and go to the OS temporary directory. Network guards deny nonlocal application TCP and browser requests during the scan test. Package downloads and registry audits need network access. The network guards apply only to the test processes.
 
 ## Architecture and changes
 
@@ -77,6 +83,10 @@ Same machine, PostgreSQL instance, synthetic records, PrismaPg default pool, ser
 | Candidate retrieval | 100 | 9.64 / 8.91 | 4.25 / 4.97 | 5.57 / 5.93 |
 
 Nest context plus first database query took 174 ms before and 151 ms after. The candidate median rose by 0.72 ms on this small fixture. These results compare whole checkouts including the Node upgrade and cannot establish a Prisma 6 vs 7 speedup. Representative two-sided Chromium scan timings were 6,117 ms OCR, 56 ms ranking, 1 ms in the disabled lookup stage and 6,274 ms total. There was no pre-upgrade OCR timing. The binder fetches both matching lists before sorting and slicing, so repeat with a representative large collection before projecting scale.
+
+## SPx verification
+
+The local API served 100 distinct decodable images for all 50 checklist entries. After restarting the demo, the guest binder still had 50 entries. The Chromium test opens the gallery, switches views, searches for Jordan, checks the card back and completes a two-sided scan through review and save.
 
 ## Final verification status
 

@@ -38,6 +38,7 @@
     "verify:integration": "node scripts/catalog-check.cjs storage && node scripts/browser.cjs api",
     "verify:e2e": "node scripts/browser.cjs browser",
     "verify:performance": "node scripts/catalog-check.cjs bench",
+    "demo:fetch-spx": "node scripts/fetch-spx.cjs",
     "demo:init": "node scripts/demo-init.cjs",
     "demo:start": "node scripts/demo.cjs start",
     "demo:stop": "node scripts/demo.cjs stop",

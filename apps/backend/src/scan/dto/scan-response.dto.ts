@@ -22,6 +22,9 @@ export class ValidationHintDto {
 }
 
 export class ScanCandidateDto {
+  @ApiProperty({ nullable: true })
+  catalogImageUrl!: string | null;
+
   @ApiProperty()
   id!: number;
 
