@@ -82,7 +82,8 @@ function Review({ scanId }: { scanId: number | null }) {
   const [searching, setSearching] = useState<DiscoveryProvider | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [scan, setScan] = useState<ScanResponse | null>(null);
-  const [selectedCandidateId, setSelectedCandidateId] = useState<number | null>(null);
+  const [manualId, setManualId] = useState<number | null>(null);
+  const selectedCandidateId = manualId ?? (scan ? suggestedId(scan) : null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -101,7 +102,6 @@ function Review({ scanId }: { scanId: number | null }) {
         setError(null);
         setScan(payload);
         setQuery(payload.discovery?.query ?? '');
-        setSelectedCandidateId(suggestedId(payload));
         if (payload.status === 'QUEUED' || payload.status === 'PROCESSING') {
           poller = setTimeout(fetchScan, 2000);
         }
@@ -126,9 +126,8 @@ function Review({ scanId }: { scanId: number | null }) {
     try {
       const result = await discoverScan(scanId, provider, query.trim());
       setScan(result);
-      setSelectedCandidateId(current =>
-        current !== selectedCandidateId && result.candidates.some(candidate => candidate.id === current)
-          ? current : suggestedId(result),
+      setManualId(current =>
+        result.candidates.some(candidate => candidate.id === current) ? current : null,
       );
     } catch (err) {
       setSearchError((err as Error).message);
@@ -278,8 +277,8 @@ function Review({ scanId }: { scanId: number | null }) {
                               Check the player, card number and year. Only this text goes to Tavily.
                             </label>
                             <div className="flex flex-col gap-2 sm:flex-row">
-                              <textarea id="search-card" className={cn(inputClass, 'min-w-0 resize-y sm:flex-1')}
-                                rows={1} style={{ fieldSizing: 'content' }} maxLength={160}
+                              <textarea id="search-card" className={cn(inputClass, 'field-sizing-content min-w-0 resize-y sm:flex-1')}
+                                rows={1} maxLength={160}
                                 value={query} placeholder="Player, card number or set"
                                 onChange={event => setQuery(event.target.value)} />
                               <button className={secondaryButtonClass} type="submit" disabled={!!searching || !query.trim()}>
@@ -326,7 +325,9 @@ function Review({ scanId }: { scanId: number | null }) {
                     {scan.candidates.length > 0 ? (
                       <div className="mt-6 grid gap-4">
                         {scan.candidates.map((candidate) => {
-                          const webCount = candidate.sourceHints?.filter(h => h.source === 'web_lookup').length ?? 0;
+                          const sources = candidate.sourceHints?.filter(h => h.source === 'web_lookup') ?? [];
+                          const webCount = sources.length;
+                          const searches = candidate.sourceHints?.filter(h => h.source !== 'web_lookup') ?? [];
                           const sourceImage = toAbsoluteApiUrl(candidate.sourceHints?.find(hint => hint.imageUrl)?.imageUrl);
                           const previewImageUrl = toAbsoluteApiUrl(candidate.catalogImageUrl) ?? sourceImage;
 
@@ -348,7 +349,7 @@ function Review({ scanId }: { scanId: number | null }) {
                                   aria-label={[candidate.name, formatCandidateSet(candidate), candidate.cardNumber].filter(Boolean).join(" ")}
                                   name="candidate"
                                   checked={selectedCandidateId === candidate.id}
-                                  onChange={() => setSelectedCandidateId(candidate.id)}
+                                  onChange={() => setManualId(candidate.id)}
                                 />
                                 {previewImageUrl ? (
                                   <CardImage alt={[candidate.name, 'preview'].join(' ')} src={previewImageUrl} fallbackSrc={sourceImage} />
@@ -408,9 +409,9 @@ function Review({ scanId }: { scanId: number | null }) {
                                   <StatusPill label={webCount === 1 ? '1 web source' : webCount + ' web sources'} />
                                 </div>
 
-                                {candidate.sourceHints?.length ? (
+                                {sources.length ? (
                                   <ul className="mt-4 grid gap-2 text-sm text-[var(--text-soft)]">
-                                    {candidate.sourceHints.map((hint) => (
+                                    {sources.map((hint) => (
                                       <li key={`${candidate.id}-${hint.source}-${hint.url}`}>
                                         <a
                                           className="underline decoration-[var(--border-strong)] underline-offset-4 hover:text-[var(--text)]"
@@ -428,6 +429,16 @@ function Review({ scanId }: { scanId: number | null }) {
                                     No source evidence attached to this candidate.
                                   </p>
                                 )}
+                                {searches.length ? (
+                                  <details className={cn(finePrintClass, 'mt-3')}>
+                                    <summary className="cursor-pointer">Search links</summary>
+                                    {searches.map(hint => (
+                                      <a key={hint.url} className="mt-2 block underline" href={hint.url} target="_blank" rel="noreferrer">
+                                        {hint.title}
+                                      </a>
+                                    ))}
+                                  </details>
+                                ) : null}
                               </div>
                             </article>
                           );

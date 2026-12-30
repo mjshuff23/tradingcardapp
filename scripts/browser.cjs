@@ -72,6 +72,9 @@ function verifyScan(job, both = true) {
   assert.equal(job.candidates[0].player, "Michael Jordan");
   assert.equal(job.candidates[0].cardNumber, "8");
   assert(job.candidates[0].catalogImageUrl);
+  const hints = job.candidates[0].sourceHints;
+  for (const source of ["ebay_sold", "psa"])
+    assert(hints.some((hint) => hint.source === source && !hint.imageUrl));
   assert(
     job.candidates[0].diagnostics?.ranking &&
       typeof job.candidates[0].validationScore === "number",
@@ -327,6 +330,13 @@ async function integration() {
       }),
     );
     assert.equal(csv.summary.createdCount, 2);
+    const smallPage = await ok(await a.get(api + "/cards?pageSize=1&page=2"));
+    assert.equal(smallPage.items.length, 1);
+    assert.deepEqual(smallPage.summary, {
+      owned: 3,
+      wanted: 1,
+      tradeOrSale: 0,
+    });
     assert.equal(csv.summary.errorCount, 1);
     const wanted = await ok(
       await a.get(api + "/cards?collectionStatus=WANTED"),
@@ -360,13 +370,51 @@ async function demoCopy(page, client) {
   const db = new Client({ connectionString: backend.DATABASE_URL });
   await db.connect();
   try {
-    const { id } = await ok(
-      await client.post(api + "/scans/" + job.id + "/confirm", {
-        data: { candidateId: job.candidates[0].id, collectionStatus: "OWNED" },
-      }),
+    await page.goto(
+      web +
+        "/review/" +
+        job.id +
+        "/finalize?candidateId=" +
+        job.candidates[0].id,
     );
+    await page.getByText(/This saves a new copy tagged/).waitFor();
+    assert(
+      await page
+        .getByRole("button", { name: "Owned", exact: true })
+        .isDisabled(),
+    );
+    assert.equal(
+      await page.getByText("Image handling", { exact: true }).count(),
+      0,
+    );
+    await page.getByRole("button", { name: "Save card", exact: true }).click();
+    await page.waitForURL(/\/cards\/\d+$/);
+    const id = Number(page.url().split("/").pop());
+    await page.getByText("Viewing the demo card in read-only mode").waitFor();
+    assert.equal(await page.locator("input[type=file]").count(), 0);
+    assert.equal(
+      await page
+        .locator("form :is(input,textarea,button[type=submit]):enabled")
+        .count(),
+      0,
+    );
+    await page.waitForLoadState("networkidle");
+    await page.goto(web + "/profile");
+    await page
+      .getByText("Log out of the demo to manage a personal profile.")
+      .waitFor();
+    assert.equal(await page.locator("input[type=file]").count(), 0);
+    assert.equal(await page.getByText("Username", { exact: true }).count(), 0);
     await page.getByRole("button", { name: "Log out" }).click();
-    await page.getByRole("button", { name: "Scan as demo" }).waitFor();
+    await page
+      .getByRole("heading", { name: "Sign in to manage your profile" })
+      .waitFor();
+    const header = page.locator("header").first();
+    await header.getByRole("button", { name: "Demo login" }).waitFor();
+    assert.equal(
+      await header.getByText("Demo session", { exact: true }).count(),
+      0,
+    );
     assert.equal(
       (await ok(await client.get(api + "/auth/me"))).authenticated,
       false,
@@ -505,6 +553,11 @@ async function checkReviewRecovery(context, job) {
     release();
     await page.getByRole("button", { name: "Search web" }).waitFor();
     assert(await selection.isChecked());
+    const again = page.waitForResponse(api + "/scans/" + job.id + "/discover");
+    await page.getByRole("button", { name: "Search web" }).click();
+    await again;
+    await page.waitForLoadState("networkidle");
+    assert(await selection.isChecked());
     assert.equal(requests, 2);
   } finally {
     await page.close();
@@ -613,8 +666,14 @@ async function browserCheck() {
     await page.setViewportSize({ width: 390, height: 844 });
     await shot("demo-entry-mobile");
     await page.goto(web + "/login");
-    await page.getByRole("button", { name: "Demo login" }).click();
+    const header = page.locator("header").first();
+    await header.getByRole("button", { name: "Demo login" }).click();
     await page.waitForURL(web + "/scan");
+    await header.getByText("Demo session", { exact: true }).waitFor();
+    assert.equal(
+      await header.getByRole("button", { name: "Demo login" }).count(),
+      0,
+    );
     await page.getByText("Image upload", { exact: true }).waitFor();
     assert(
       await page.evaluate(
@@ -660,6 +719,15 @@ async function browserCheck() {
     await page.getByRole("button", { name: "Toggle theme" }).click();
     await page.reload();
     await page.waitForSelector("html[data-theme=light]");
+    const otherTab = await context.newPage();
+    try {
+      await otherTab.goto(web + "/binder");
+      await otherTab.waitForSelector("html[data-theme=light]");
+      await otherTab.getByRole("button", { name: "Toggle theme" }).click();
+      await page.waitForSelector("html[data-theme=dark]");
+    } finally {
+      await otherTab.close();
+    }
     await page.getByRole("button", { name: "Log out" }).waitFor();
     await page.goto(web + "/scan");
     const inputs = page.locator("input[type=file]:not([capture])");

@@ -1,4 +1,7 @@
 const { spawnSync } = require("node:child_process");
+// npm scripts expose the CLI entry point, including on Windows where npm.cmd
+// cannot be launched directly by spawnSync.
+const cli = process.env.npm_execpath;
 const scope = ["--workspaces", "--include-workspace-root"];
 for (const [cmd, ...args] of [
   ["ls", "--all"],
@@ -7,10 +10,16 @@ for (const [cmd, ...args] of [
   ["audit"],
 ]) {
   const label = [cmd, ...args].join(" ");
-  const result = spawnSync("npm", [cmd, ...args, ...scope, "--json"], {
-    encoding: "utf8",
-    maxBuffer: 32 * 1024 * 1024,
-  });
+  const argv = [cmd, ...args, ...scope, "--json"];
+  const result = spawnSync(
+    cli ? process.execPath : "npm",
+    cli ? [cli, ...argv] : argv,
+    {
+      shell: !cli && process.platform === "win32",
+      encoding: "utf8",
+      maxBuffer: 32 * 1024 * 1024,
+    },
+  );
   const message = "npm " + label + " unavailable";
   if (result.error || result.status === null || !result.stdout)
     throw Error(message, { cause: result.error });

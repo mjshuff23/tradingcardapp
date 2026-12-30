@@ -56,7 +56,7 @@ module.exports = async function checkScanTransactions(app, db, userId) {
     assert.equal(web(first)[0].player, "Michael Jordan");
     assert.equal(web(first)[0].cardNumber, "MJ-22");
     assert.equal(
-      web(first)[0].sourceHints[0].url,
+      web(first)[0].sourceHints.find((h) => h.source === "web_lookup")?.url,
       "https://example.org/checklist",
     );
     const stale = Object.assign(Object.create(scans), {

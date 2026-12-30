@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { ConfigService } from "@nestjs/config";
 import { Reflector } from "@nestjs/core";
 import { AuthService } from "../src/auth/auth.service";
@@ -36,6 +37,15 @@ describe("Runtime boundaries", () => {
     );
     expect(lookup.getActiveProviders()).toEqual([]);
     expect(await lookup.lookup({} as never)).toEqual({ corpus: "", hints: [] });
+    const enrichment = new ScanEnrichmentService(
+      {} as never,
+      config({
+        TAVILY_API_KEY: "fixture",
+        CARD_METADATA_ENRICHMENT_PROVIDER_ORDER: "tavily,duckduckgo",
+      }),
+      {} as never,
+    );
+    expect(enrichment["getProviderOrder"]()).toEqual([]);
     const links = new LinkPreviewService();
     expect(await links.getPreviewImage("https://example.org")).toBeNull();
     expect(links.shouldProxyPreviewImage("https://i.ebayimg.com/x")).toBe(
@@ -55,8 +65,68 @@ describe("Runtime boundaries", () => {
     expect(refine).not.toHaveBeenCalled();
     process.env.LOCAL_ONLY = "false";
     await titles.normalize("unknown");
+    expect(enrichment["getProviderOrder"]()).toEqual(["tavily", "duckduckgo"]);
     expect(refine).toHaveBeenCalledTimes(1);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("stops a local rehearsal before a 26th provider request", async () => {
+    const service = new LookupService(
+      config({ CARD_DISCOVERY: "true", TAVILY_API_KEY: "fixture" }),
+    );
+    const fetch = jest
+      .spyOn(global, "fetch")
+      .mockImplementation(async () => Response.json({ results: [] }));
+    for (let i = 0; i < 25; i++) await service.discover("tavily", "example");
+    await expect(service.discover("tavily", "example")).rejects.toThrow(
+      /demo search limit/i,
+    );
+    expect(fetch).toHaveBeenCalledTimes(25);
+  });
+
+  it("replaces noisy front text with the accepted TSV words", async () => {
+    const ocr = new OcrService(config({}));
+    const row = (value: string, confidence: number) =>
+      ["5", 0, 0, 0, 0, 0, 0, 0, 0, 0, confidence, value].join("\t");
+    const worker = {
+      recognize: async () => ({
+        data: {
+          text: "noise",
+          confidence: 40,
+          tsv: [row("Michael", 60), row("noise", 59), row("Jordan", 95)].join(
+            "\n",
+          ),
+        },
+      }),
+    };
+    await expect(
+      ocr["runAttempt"](
+        worker as never,
+        Buffer.alloc(0),
+        "front:1",
+        "6" as never,
+      ),
+    ).resolves.toMatchObject({ text: "Michael Jordan" });
+  });
+
+  it("keeps the sparse back identifiers alongside the regular read", async () => {
+    const ocr = new OcrService(config({}));
+    const buffer = await sharp({
+      create: { width: 16, height: 16, channels: 3, background: "white" },
+    })
+      .png()
+      .toBuffer();
+    jest.spyOn(ocr as any, "getWorker").mockResolvedValue({});
+    jest
+      .spyOn(ocr as any, "createImageVariants")
+      .mockResolvedValue([{ name: "fixture", buffer }]);
+    jest
+      .spyOn(ocr as any, "runAttempt")
+      .mockResolvedValueOnce({ text: "MJ-22 Upper Deck irrelevant ©2001" })
+      .mockResolvedValue({ quality: 1, text: "Michael Jordan" });
+    expect(await ocr["extractTextFromSingleImage"](buffer, "back")).toBe(
+      "MJ-22 upper deck ©2001 Michael Jordan",
+    );
   });
 
   it("caps paid discovery and allows requests again after an hour", async () => {
@@ -75,7 +145,9 @@ describe("Runtime boundaries", () => {
     expect(fetch).toHaveBeenCalledTimes(5);
     for (let n = 0; n < 20; n++)
       await lookup.discover("tavily", "test", undefined, String(n));
-    await expect(lookup.discover("tavily", "test")).rejects.toMatchObject({
+    await expect(
+      lookup.discover("tavily", "test", undefined, "fresh-user"),
+    ).rejects.toMatchObject({
       status: 429,
     });
     expect(fetch).toHaveBeenCalledTimes(25);

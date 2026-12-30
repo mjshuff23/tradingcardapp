@@ -3,10 +3,21 @@ import {
   buildNormalizedSetKey,
   deriveCatalogDraft,
   inferCardNumber,
+  extractExplicitCardNumbers,
   stripExplicitCardNumberMentions,
 } from "../src/common/catalog-normalization.util";
 
 describe("catalog-normalization.util", () => {
+  it("distinguishes insert identifiers from decades in card biographies", () => {
+    expect(
+      extractExplicitCardNumbers("SP-15 and mj-22 from the mid-90s"),
+    ).toEqual(["SP-15", "MJ-22"]);
+    expect(extractExplicitCardNumbers("A card from the late-1990s")).toEqual(
+      [],
+    );
+    expect(stripExplicitCardNumberMentions("mid-90s SP-15")).toBe("mid-90s");
+  });
+
   it("derives transitional set and card keys from legacy card data", () => {
     const draft = deriveCatalogDraft({
       name: "1986 Fleer #57",

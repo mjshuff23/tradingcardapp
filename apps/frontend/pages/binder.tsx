@@ -391,11 +391,7 @@ function Binder({ preferenceKey }: { preferenceKey: string | null }) {
   const [columnPickerOpen, setColumnPickerOpen] = useState(false);
   const pickerRef = useRef<HTMLDivElement | null>(null);
 
-  const ownedCount = cards.filter((card) => card.collectionStatus === 'OWNED').length;
-  const wantedCount = cards.filter((card) => card.collectionStatus === 'WANTED').length;
-  const tradeOrSaleCount = cards.filter(
-    (card) => card.record.isForSale || card.record.isForTrade,
-  ).length;
+  const [summary, setSummary] = useState({ owned: 0, wanted: 0, tradeOrSale: 0 });
 
   const persistPreferences = (
     nextState: Pick<BinderQueryState, 'sortBy' | 'sortDirection'>,
@@ -434,6 +430,7 @@ function Binder({ preferenceKey }: { preferenceKey: string | null }) {
         setPage(response.pagination.page);
         setCards(response.items);
         setTotal(response.pagination.total);
+        setSummary(response.summary);
       })
       .catch((fetchError: Error) => { if (requestId.current === id) setError(fetchError.message); })
       .finally(() => { if (requestId.current === id) setBusy(false); });
@@ -1054,9 +1051,9 @@ function Binder({ preferenceKey }: { preferenceKey: string | null }) {
           <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             {[
               { label: 'Total matching cards', value: total },
-              { label: 'Owned in this view', value: ownedCount },
-              { label: 'Wishlist entries', value: wantedCount },
-              { label: 'Trade or sale signals', value: tradeOrSaleCount },
+              { label: 'Owned in this view', value: summary.owned },
+              { label: 'Wishlist entries', value: summary.wanted },
+              { label: 'Trade or sale signals', value: summary.tradeOrSale },
             ].map((item) => (
               <div key={item.label} className={cn(softSurfaceClass, 'p-4')}>
                 <strong className="text-3xl font-semibold tracking-[-0.06em] text-[var(--text)] [font-family:var(--font-display)]">

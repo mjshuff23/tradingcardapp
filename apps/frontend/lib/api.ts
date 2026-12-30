@@ -545,6 +545,7 @@ export async function listCards(params: {
   const suffix = searchParams.toString();
   const response = await request<{
     items: CardListItem[];
+    summary: { owned: number; wanted: number; tradeOrSale: number };
     pagination: {
       page: number;
       pageSize: number;

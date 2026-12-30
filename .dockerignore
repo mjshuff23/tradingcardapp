@@ -11,6 +11,8 @@
 **/.local-storage
 **/.demo
 **/*.tsbuildinfo
+**/tcdb-browser-profile
+**/tcdb-storage-state.json
 **/seed-data
 **/seed-assets
 **/data

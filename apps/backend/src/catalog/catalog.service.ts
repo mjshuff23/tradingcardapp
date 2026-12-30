@@ -125,6 +125,12 @@ export class CatalogService {
 
     return {
       items,
+      summary: {
+        owned: owned.length,
+        wanted: wanted.length,
+        tradeOrSale: owned.filter((row) => row.isForTrade || row.isForSale)
+          .length,
+      },
       pagination: {
         page,
         pageSize,

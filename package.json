@@ -35,7 +35,7 @@
     "verify": "npm run test:backend && npm run typecheck -- --force && npm run lint -- --force && npm run build -- --force",
     "audit:config": "node scripts/fixture.cjs",
     "audit:deps": "node scripts/dependencies.cjs",
-    "verify:integration": "node scripts/catalog-check.cjs storage && node scripts/catalog-check.cjs transactions && node scripts/browser.cjs api",
+    "verify:integration": "node --test scripts/offline.test.cjs && node scripts/catalog-check.cjs storage && node scripts/catalog-check.cjs transactions && node scripts/browser.cjs api",
     "verify:e2e": "node scripts/browser.cjs browser",
     "verify:performance": "node scripts/catalog-check.cjs bench",
     "demo:fetch-spx": "node scripts/fetch-spx.cjs",

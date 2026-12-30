@@ -281,6 +281,63 @@ describe("CatalogService", () => {
     };
   }
 
+  it("hides remote photo routes offline and still serves stored images", async () => {
+    jest.replaceProperty(process, "env", {
+      ...process.env,
+      LOCAL_ONLY: "true",
+    });
+    try {
+      const remote = "https://example.org/card.jpg";
+      const row = {
+        id: 5,
+        userId,
+        imageUrl: remote,
+        backImageKey: remote,
+        frontImageKey: null as string | null,
+        cardDefinition: {
+          ...cardDefinition,
+          canonicalImageUrl: remote,
+          canonicalThumbnailImageKey: null as string | null,
+        },
+      };
+      const readCardImage = jest
+        .fn()
+        .mockResolvedValue({ buffer: Buffer.from("local") });
+      const readCanonicalCardImage = jest
+        .fn()
+        .mockResolvedValue({ buffer: Buffer.from("canonical") });
+      const service = new CatalogService(
+        {
+          userCard: { findFirst: async () => row },
+          userWishlist: { findFirst: async () => null },
+        } as never,
+        { readCardImage, readCanonicalCardImage } as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      );
+      expect(await service.getCard(row.id, userId)).toMatchObject({
+        imageUrl: null,
+        backImageUrl: null,
+        canonicalImageUrl: null,
+      });
+      for (const side of ["primary", "canonical", "back"] as const)
+        await expect(
+          service.getCardImageByKind(row.id, userId, side),
+        ).rejects.toMatchObject({ status: 404 });
+      row.frontImageKey = "local/front";
+      row.backImageKey = "local/back";
+      row.cardDefinition.canonicalThumbnailImageKey = "local/thumb";
+      for (const side of ["primary", "canonical", "back"] as const)
+        await service.getCardImageByKind(row.id, userId, side);
+      expect(readCardImage).toHaveBeenCalledWith("local/front");
+      expect(readCardImage).toHaveBeenCalledWith("local/back");
+      expect(readCanonicalCardImage).toHaveBeenCalledWith("local/thumb");
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+
   it("moves a wishlist card to owned while preserving the public id", async () => {
     const { service, state } = createServiceWithWantedRow();
 

@@ -132,6 +132,8 @@ function cardNumberTokens(value: string): CardNumberToken[] {
 }
 
 function normalizeCardNumberToken(token: string): string | null {
+  // Decade references in biographies are not unlabelled insert numbers.
+  if (/^(?:early|mid|late)-(?:\d{2}|\d{4})s$/i.test(token)) return null;
   const withoutHash = token.startsWith("#") ? token.slice(1) : token;
   return /^(?:[a-z]{1,5}-|[a-z]?)\d{1,6}[a-z]?$/i.test(withoutHash)
     ? withoutHash.toUpperCase()

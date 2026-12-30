@@ -101,7 +101,7 @@ Key variables:
 - `OCR_PROVIDER` (`tesseract` or `stub`)
 - `OCR_LANG` (default `eng`)
 - `OCR_DEBUG` (`true` to log OCR worker progress)
-- `LOOKUP_PROVIDERS` (default `duckduckgo`; add `google_vision` only if you want cloud reverse image lookup)
+- `LOOKUP_PROVIDERS` defaults to `duckduckgo`. Automatic lookup always includes DuckDuckGo text search when `LOCAL_ONLY` is off. The provider list is additive. Setting `GOOGLE_APPLICATION_CREDENTIALS` or `GOOGLE_CLOUD_PROJECT` also enables Google Vision image lookup even when the list says only `duckduckgo`. Unset both in the environment and config to avoid automatic Vision requests, which may incur charges.
 - `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`, `S3_PROFILE_BUCKET`, `S3_CARD_BUCKET`, `S3_REGION`
 - `SOURCE_S3_ENDPOINT`, `SOURCE_S3_ACCESS_KEY`, `SOURCE_S3_SECRET_KEY`, `SOURCE_S3_PROFILE_BUCKET`, `SOURCE_S3_CARD_BUCKET`, `SOURCE_S3_REGION` for best-effort migration into the target S3 buckets
 
@@ -212,4 +212,4 @@ Current OCR/matching behavior:
 - Front/back OCR hints are merged, with extra region crops for top banner, side text, and card-number strips.
 - Structured hints extracted: `year`, `card number`, `brand`, `season`, `set/category` hints where available.
 - Candidate scoring is weighted using token overlap + fuzzy similarity + structured hint bonuses.
-- When LOCAL_ONLY=true, remote lookups, AI enrichment and external image requests are disabled. Otherwise reverse lookup uses DuckDuckGo and auto-enables Google Vision enrichment when credentials are present.
+- `LOCAL_ONLY=true` disables automatic lookups, AI enrichment and external previews. Manual discovery is a separate opt-in. With `CARD_DISCOVERY=true` and a configured API key, a user can explicitly send a search query to Tavily or a front image to Google Vision.

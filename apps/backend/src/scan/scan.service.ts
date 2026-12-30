@@ -1490,7 +1490,7 @@ export class ScanService {
   ): Promise<SourceHint[]> {
     if (isLocalOnly()) {
       return hints
-        .filter((h) => h.source === "web_lookup" && /^https?:\/\//i.test(h.url))
+        .filter((h) => /^https?:\/\//i.test(h.url))
         .map((h) => ({ ...h, imageUrl: undefined }));
     }
     if (!hints.length) return [];
