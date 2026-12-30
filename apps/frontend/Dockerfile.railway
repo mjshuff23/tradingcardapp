@@ -1,0 +1,15 @@
+FROM node:24.18.0-bookworm
+WORKDIR /app
+COPY --chown=node:node package.json package-lock.json ./
+COPY --chown=node:node apps/frontend/package.json apps/frontend/package.json
+COPY --chown=node:node apps/backend/package.json apps/backend/package.json
+RUN npm install -g npm@11.16.0 && npm ci --workspace=apps/frontend --include=dev --no-audit --no-fund
+COPY --chown=node:node apps/frontend/ apps/frontend/
+RUN chown node:node apps/frontend
+USER node
+ARG NEXT_PUBLIC_API_URL
+ARG API_PROXY_TARGET
+ENV NEXT_TELEMETRY_DISABLED=1
+RUN test -n "$NEXT_PUBLIC_API_URL" && test -n "$API_PROXY_TARGET" && npm run build --workspace=frontend
+ENV NODE_ENV=production
+CMD ["npm","run","start","--workspace=frontend"]

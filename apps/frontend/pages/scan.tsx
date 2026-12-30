@@ -142,7 +142,7 @@ function ScanWorkspace() {
           eyebrow="Scan Intake"
           title="Upload a card and send it through review."
           description={user?.isDemo
-            ? 'Demo scans and notes are visible to everyone using this local binder. Use a personal account for private scans.'
+            ? 'Cards you save here, including photos and notes, are public. Use a personal account for private scans.'
             : 'Upload the front and back for a better match. Review the result before saving.'}
           actions={
             <Link className={ghostButtonClass} href="/binder">

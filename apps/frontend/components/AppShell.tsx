@@ -52,7 +52,7 @@ export function AppShell({ children }: AppShellProps) {
                   Trading Card App
                 </strong>
                 <small className="mt-1 block truncate text-sm text-[var(--muted)] max-[760px]:max-w-[240px]">
-                  {user?.isDemo ? 'Shared local binder' : authenticated ? 'Private collection' : 'Demo collection'}
+                  {user?.isDemo ? 'Shared demo binder' : authenticated ? 'Private collection' : 'Demo collection'}
                 </small>
               </span>
             </Link>

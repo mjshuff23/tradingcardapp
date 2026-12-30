@@ -163,6 +163,7 @@ export class ScanService {
 
   async createScan(params: {
     userId: string;
+    demoSessionId?: string;
     frontFile?: UploadedFile;
     backFile?: UploadedFile;
   }) {
@@ -189,6 +190,7 @@ export class ScanService {
     const scanJob = await this.prisma.scanJob.create({
       data: {
         userId: params.userId,
+        demoSessionId: params.demoSessionId,
         status: "QUEUED",
         sourceFilename: frontFile.originalname,
         originalImageKey: frontStoredImage.originalKey,
@@ -263,6 +265,7 @@ export class ScanService {
     )?.player;
     return {
       ...scanJob,
+      demoSessionId: undefined,
       discovery: {
         providers: this.lookupService.discoveryProviders(),
         query: discoveryQuery(text, hints, player),

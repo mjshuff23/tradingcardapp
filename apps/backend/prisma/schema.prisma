@@ -171,6 +171,7 @@ model UserWishlist {
 }
 
 model ScanJob {
+  demoSessionId       String?
   id                  Int            @id @default(autoincrement())
   status              ScanStatus     @default(QUEUED)
   sourceFilename      String?

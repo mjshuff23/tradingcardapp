@@ -8,6 +8,7 @@ import {
   ParseIntPipe,
   Post,
   Query,
+  Req,
   Res,
   UploadedFiles,
   UseGuards,
@@ -27,6 +28,8 @@ import {
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
 import { Response } from "express";
+import type { AuthenticatedRequest } from "../auth/authenticated-request.type";
+import { HostedScanGuard } from "./hosted-scan.guard";
 import { CurrentUser } from "../auth/current-user.decorator";
 import { AllowDemo, RequireSessionGuard } from "../auth/require-session.guard";
 import { UploadedFileFields } from "../common/uploaded-file.type";
@@ -47,7 +50,7 @@ import { ScanService } from "./scan.service";
 
 @ApiTags("Scans")
 @ApiCookieAuth()
-@UseGuards(RequireSessionGuard)
+@UseGuards(RequireSessionGuard, HostedScanGuard)
 @AllowDemo(true)
 @Controller("scans")
 export class ScanController {
@@ -82,11 +85,13 @@ export class ScanController {
     ),
   )
   async createScan(
+    @Req() request: AuthenticatedRequest,
     @UploadedFiles() files: UploadedFileFields,
     @CurrentUser() user: User,
   ) {
     return this.scanService.createScan({
       userId: user.id,
+      demoSessionId: request.demoSessionId,
       frontFile: files.image?.[0],
       backFile: files.backImage?.[0],
     });

@@ -240,6 +240,7 @@ export class LookupService implements OnModuleInit {
         .filter((value) => ["google_vision", "duckduckgo"].includes(value)),
     );
 
+    if (configured.trim().toLowerCase() === "none") return [];
     providers.add("duckduckgo");
 
     if (this.hasGoogleCredentials()) {

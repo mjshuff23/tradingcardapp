@@ -1,4 +1,4 @@
-import { isLocalOnly } from "../common/runtime";
+import { hostedDemoOrigin, isLocalOnly } from "../common/runtime";
 import {
   ConflictException,
   Injectable,
@@ -25,8 +25,8 @@ export class AuthService {
     private readonly storageService: StorageService,
   ) {}
 
-  // Only scripts/demo.cjs starts a loopback server with the isolated demo database.
   demoLoginAvailable() {
+    if (hostedDemoOrigin()) return true;
     return (
       isLocalOnly() &&
       process.env.HOST === "127.0.0.1" &&
@@ -36,7 +36,10 @@ export class AuthService {
   }
 
   async demoLogin(origin: string | undefined) {
-    if (!this.demoLoginAvailable() || origin !== "http://localhost:3000") {
+    if (
+      !this.demoLoginAvailable() ||
+      origin !== (hostedDemoOrigin() ?? "http://localhost:3000")
+    ) {
       throw new NotFoundException("Local demo unavailable.");
     }
     return this.ensureDemoUser();

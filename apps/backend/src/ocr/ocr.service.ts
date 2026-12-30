@@ -499,7 +499,7 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
             }
           },
           cachePath: process.env.OCR_CACHE_PATH ?? "/tmp/tesseract-cache",
-          ...(isLocalOnly()
+          ...(lang === "eng"
             ? {
                 langPath:
                   path.dirname(
