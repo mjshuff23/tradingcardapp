@@ -1,0 +1,51 @@
+LOCAL-AUDIT.md
+  s_eba19bad2585c8::t_504d5ab16792bc 9,31,50,54-67,118,130-136
+README.md
+  s_eba19bad2585c8::t_092f45da3786fe 60-61
+apps/backend/Dockerfile
+  s_eba19bad2585c8::t_ab6da74a3ae2f8 9,11-12
+apps/frontend/Dockerfile
+  s_eba19bad2585c8::t_8f12fca332b3d8 9,11-12
+docker-compose.yml
+  s_eba19bad2585c8::t_3d3dbe2ab74272 67-68,100-103
+package.json
+  s_eba19bad2585c8::t_ef6367722daedb 38,46
+scripts/browser.cjs
+  s_eba19bad2585c8::t_c5f659475e5fcb 8-9,39,44-50,95,98,169-184,204-211,228-250,268,273-275,353-508,556-557,562,621,674,707-710,712-715
+scripts/catalog-check.cjs
+  s_eba19bad2585c8::t_6cacedabf762f3 70,111-112
+scripts/demo-storage.sh
+  s_eba19bad2585c8::t_edf6104ff4ed5f 2,8
+scripts/demo.cjs
+  s_eba19bad2585c8::t_12ebe8696c2d7f 124,158-163
+scripts/dependencies.cjs
+  s_eba19bad2585c8::t_474d8b185d9b65 14-23,41-46
+scripts/fetch-spx.cjs
+  s_eba19bad2585c8::t_e10c3b53d3ca72 3,15-21,29-43
+scripts/fixture.cjs
+  s_eba19bad2585c8::t_35ebe9ec0b4a13 55-59,82-83,91,99-107
+scripts/generate-garage-config.js
+  s_eba19bad2585c8::t_0234710e3e7610 64-70
+scripts/offline.cjs
+  s_eba19bad2585c8::t_b363307db2e14e 6-19,30-40
+scripts/refresh-docker-backend.sh
+  s_eba19bad2585c8::t_ce827132875586 1,3-4
+scripts/scan-transaction-check.cjs
+  s_eba19bad2585c8::t_41fa7900525bda 1-127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "366c78544b315151c5015ac052f496c123253cc6",
+  "prompts": {},
+  "sessions": {
+    "s_eba19bad2585c8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c47e-8fa8-77f1-8341-d3955dd40d71",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Michael Shuff <mjshuff23@gmail.com>"
+    }
+  }
+}
