@@ -6,7 +6,7 @@ import { useAuth } from '../lib/auth-context';
 import { primaryButtonClass, secondaryButtonClass } from '../lib/ui';
 
 export function ScanAction({ header = false }: { header?: boolean }) {
-  const { authenticated, demoLoginAvailable, refresh } = useAuth();
+  const { authenticated, demoLoginAvailable, acceptSession, refresh } = useAuth();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -23,12 +23,21 @@ export function ScanAction({ header = false }: { header?: boolean }) {
     setBusy(true);
     setError(null);
     try {
-      await loginDemo();
+      const session = await loginDemo();
       // Leave login/signup before their signed-in redirects run.
-      if (router.pathname !== '/scan') await router.push('/scan');
-      await refresh();
+      try {
+        if (router.pathname !== '/scan') await router.push('/scan');
+      } finally {
+        acceptSession(session);
+      }
     } catch (err) {
-      setError((err as Error).message);
+      // A lost response can leave a valid cookie behind.
+      const existing = await refresh().catch(() => null);
+      if (existing?.user?.isDemo) {
+        await router.push('/scan');
+      } else {
+        setError((err as Error).message);
+      }
       setBusy(false);
     }
   }

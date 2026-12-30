@@ -506,6 +506,7 @@ export async function getCardTaxonomy(): Promise<CardTaxonomy> {
 }
 
 export async function listCards(params: {
+  page?: number;
   pageSize?: number;
   q?: string;
   collectionStatus?: CollectionStatus | 'ALL';
@@ -522,6 +523,8 @@ export async function listCards(params: {
   if (params.collectionStatus && params.collectionStatus !== 'ALL') {
     searchParams.set('collectionStatus', params.collectionStatus);
   }
+
+  if (params.page) searchParams.set('page', String(params.page));
 
   if (params.pageSize) {
     searchParams.set('pageSize', String(params.pageSize));

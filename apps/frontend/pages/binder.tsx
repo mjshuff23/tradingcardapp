@@ -1,6 +1,6 @@
 import Head from 'next/head';
 import Link from 'next/link';
-import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
+import { FormEvent, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { ScanAction } from '../components/ScanAction';
 import { AppShell } from '../components/AppShell';
 import { CardOrigin } from '../components/CardOrigin';
@@ -413,8 +413,14 @@ function Binder({ preferenceKey }: { preferenceKey: string | null }) {
     window.localStorage.setItem(preferenceKey, JSON.stringify(payload));
   };
 
-  const fetchCards = (nextState: BinderQueryState) =>
-    listCards({
+  const [page, setPage] = useState(1);
+  const [appliedQuery, setAppliedQuery] = useState(initialQuery);
+  const requestId = useRef(0);
+
+  const fetchCards = useCallback((nextState: BinderQueryState, targetPage = 1) => {
+    const id = ++requestId.current;
+    return listCards({
+      page: targetPage,
       pageSize: 100,
       q: nextState.q || undefined,
       collectionStatus: nextState.filter,
@@ -423,11 +429,15 @@ function Binder({ preferenceKey }: { preferenceKey: string | null }) {
       sortDirection: nextState.sortDirection,
     })
       .then((response) => {
+        if (requestId.current !== id) return;
+        setAppliedQuery(nextState);
+        setPage(response.pagination.page);
         setCards(response.items);
         setTotal(response.pagination.total);
       })
-      .catch((fetchError: Error) => setError(fetchError.message))
-      .finally(() => setBusy(false));
+      .catch((fetchError: Error) => { if (requestId.current === id) setError(fetchError.message); })
+      .finally(() => { if (requestId.current === id) setBusy(false); });
+  }, []);
 
   const loadCards = (nextState: BinderQueryState) => {
     setBusy(true);
@@ -441,7 +451,7 @@ function Binder({ preferenceKey }: { preferenceKey: string | null }) {
     }
 
     void fetchCards(initialQuery);
-  }, [loading, preferenceKey, initialQuery]);
+  }, [loading, preferenceKey, initialQuery, fetchCards]);
 
   useEffect(() => {
     if (!columnPickerOpen) {
@@ -835,6 +845,19 @@ function Binder({ preferenceKey }: { preferenceKey: string | null }) {
     ? [set.yearManufactured, set.brand, set.setName].filter(Boolean).join(' ')
     : null;
 
+  const changePage = (next: number) => {
+    setBusy(true);
+    setError(null);
+    void fetchCards(appliedQuery, next).then(() => window.scrollTo(0, 0));
+  };
+  const pagination = total > 100 ? (
+    <nav aria-label="Binder pages" className="flex items-center justify-center gap-3 py-4">
+      <button className={secondaryButtonClass} disabled={busy || page <= 1} onClick={() => changePage(page - 1)}>Previous</button>
+      <span aria-live="polite">Page {page} of {Math.ceil(total / 100)}</span>
+      <button className={secondaryButtonClass} disabled={busy || page * 100 >= total} onClick={() => changePage(page + 1)}>Next</button>
+    </nav>
+  ) : null;
+
   if (showPhotos) {
     return (
       <AppShell>
@@ -898,6 +921,7 @@ function Binder({ preferenceKey }: { preferenceKey: string | null }) {
               </Link>
             ))}
           </section>
+          {pagination}
         </div>
       </AppShell>
     );
@@ -1318,6 +1342,7 @@ function Binder({ preferenceKey }: { preferenceKey: string | null }) {
             ) : null}
           </div>
         </section>
+        {pagination}
       </div>
     </AppShell>
   );

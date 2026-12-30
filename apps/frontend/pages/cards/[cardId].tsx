@@ -682,7 +682,7 @@ export default function CardDetailPage() {
                 />
               ) : null}
 
-              {!signedIn ? (
+              {!authenticated ? (
                 <section
                   className={cn(
                     surfaceClass,
@@ -691,8 +691,9 @@ export default function CardDetailPage() {
                 >
                   <h2 className={surfaceTitleClass}>Viewing the demo card in read-only mode</h2>
                   <p className={cn(surfaceCopyClass, 'mt-3')}>
-                    Guests can inspect the richer card detail surface, but edits, trade flags, wishlist priority, and future profile activity belong to signed-in collectors.
+                    Guests can view cards and save new scans in demo mode. Use a personal account to edit your own collection.
                   </p>
+                  {signedIn ? <p className={surfaceCopyClass}>Log out of the demo to sign in with your own account.</p> : (
                   <div className={cn(actionRowClass, 'mt-5')}>
                     <Link className={primaryButtonClass} href="/login">
                       Log in
@@ -701,6 +702,7 @@ export default function CardDetailPage() {
                       Create account
                     </Link>
                   </div>
+                  )}
                 </section>
               ) : null}
 

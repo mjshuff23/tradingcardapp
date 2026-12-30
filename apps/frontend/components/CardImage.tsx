@@ -3,14 +3,19 @@ import { cn } from '../lib/ui';
 
 type CardImageProps = {
   src?: string | null;
+  fallbackSrc?: string | null;
   alt: string;
   className?: string;
 };
 
-export function CardImage({ src, alt, className }: CardImageProps) {
-  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+export function CardImage(props: CardImageProps) {
+  return <ImageAttempt key={JSON.stringify([props.src, props.fallbackSrc])} {...props} />;
+}
 
-  if (!src || failedSrc === src) {
+function ImageAttempt({ src, fallbackSrc, alt, className }: CardImageProps) {
+  const [failed, setFailed] = useState<string[]>([]);
+  const current = [src, fallbackSrc].find(url => url && !failed.includes(url));
+  if (!current) {
     return (
       <div
         role="img"
@@ -33,11 +38,10 @@ export function CardImage({ src, alt, className }: CardImageProps) {
   return (
     <img
       className={cn('block aspect-[5/7] w-full object-contain shadow-[var(--shadow-sm)]', className)}
-      src={src}
+      src={current}
       alt={alt}
       loading="lazy"
-      onError={() => setFailedSrc(src)}
-      onLoad={() => setFailedSrc(null)}
+      onError={() => setFailed(previous => [...previous, current])}
     />
   );
 }

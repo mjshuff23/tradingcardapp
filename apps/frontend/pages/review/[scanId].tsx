@@ -91,11 +91,14 @@ function Review({ scanId }: { scanId: number | null }) {
     }
 
     let stopped = false;
+    let failures = 0;
     let poller: ReturnType<typeof setTimeout>;
     const fetchScan = async () => {
       try {
         const payload = await getScan(scanId);
         if (stopped) return;
+        failures = 0;
+        setError(null);
         setScan(payload);
         setQuery(payload.discovery?.query ?? '');
         setSelectedCandidateId(suggestedId(payload));
@@ -103,7 +106,9 @@ function Review({ scanId }: { scanId: number | null }) {
           poller = setTimeout(fetchScan, 2000);
         }
       } catch (fetchError) {
-        if (!stopped) setError((fetchError as Error).message);
+        if (stopped) return;
+        if (++failures <= 3) poller = setTimeout(fetchScan, 1000 * 2 ** (failures - 1));
+        else setError((fetchError as Error).message);
       }
     };
 
@@ -121,7 +126,10 @@ function Review({ scanId }: { scanId: number | null }) {
     try {
       const result = await discoverScan(scanId, provider, query.trim());
       setScan(result);
-      setSelectedCandidateId(suggestedId(result));
+      setSelectedCandidateId(current =>
+        current !== selectedCandidateId && result.candidates.some(candidate => candidate.id === current)
+          ? current : suggestedId(result),
+      );
     } catch (err) {
       setSearchError((err as Error).message);
     } finally {
@@ -319,11 +327,8 @@ function Review({ scanId }: { scanId: number | null }) {
                       <div className="mt-6 grid gap-4">
                         {scan.candidates.map((candidate) => {
                           const webCount = candidate.sourceHints?.filter(h => h.source === 'web_lookup').length ?? 0;
-                          const previewImageUrl = toAbsoluteApiUrl(
-                            candidate.catalogImageUrl ??
-                              candidate.sourceHints?.find((hint) => hint.imageUrl)?.imageUrl ??
-                              null,
-                          );
+                          const sourceImage = toAbsoluteApiUrl(candidate.sourceHints?.find(hint => hint.imageUrl)?.imageUrl);
+                          const previewImageUrl = toAbsoluteApiUrl(candidate.catalogImageUrl) ?? sourceImage;
 
                           return (
                             <article
@@ -346,11 +351,11 @@ function Review({ scanId }: { scanId: number | null }) {
                                   onChange={() => setSelectedCandidateId(candidate.id)}
                                 />
                                 {previewImageUrl ? (
-                                  <CardImage alt={[candidate.name, 'preview'].join(' ')} src={previewImageUrl} />
+                                  <CardImage alt={[candidate.name, 'preview'].join(' ')} src={previewImageUrl} fallbackSrc={sourceImage} />
                                 ) : candidate.diagnostics?.reference?.source === 'lookup_hint' ? (
                                   <StatusPill label="Web result" tone="accent" />
                                 ) : null}
-                                {candidate.catalogImageUrl ? (
+                                {candidate.catalogImageUrl && !sourceImage ? (
                                   <span className="text-center text-xs text-[var(--muted)]">Catalog photo</span>
                                 ) : null}
                               </div>
