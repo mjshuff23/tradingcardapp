@@ -1,0 +1,71 @@
+scripts/demo.cjs
+  s_eba19bad2585c8::t_1a2d782b339ff6 29-39,41-43,48,73-78,114-115,120,126-127,129
+  s_eba19bad2585c8::t_6bfe854e847b08 40,128
+apps/backend/src/ocr/ocr.service.ts
+  s_eba19bad2585c8::t_e0d07929fa92ed 180-195,197-200,202,204-211,228,289,299-300,343
+  s_eba19bad2585c8::t_8dda42b858d0bf 271
+  s_eba19bad2585c8::t_47e84037cc2232 308-309,312-319,323-324
+  s_eba19bad2585c8::t_9138be23c3ff53 301-303,307
+  s_eba19bad2585c8::t_3e8e1478c549ae 196,201,203,310,320-322
+apps/frontend/pages/review/[scanId].tsx
+  s_eba19bad2585c8::t_00e9f8f598914d 14,26,54-62,65,75-83,94,98,100-103,106,113,115-130,260-272,275-300,312,343,348-352,397,399
+  s_eba19bad2585c8::t_8dda42b858d0bf 273-274,305,321,403
+apps/frontend/lib/api.ts
+  s_eba19bad2585c8::t_00e9f8f598914d 54-57,77-78,80-85,439-444
+  s_eba19bad2585c8::t_4341dc3a3651a0 445-446
+apps/backend/src/scan/scan.service.ts
+  s_eba19bad2585c8::t_47e84037cc2232 1040-1042,1047
+  s_eba19bad2585c8::t_1f09be6c19ad5f 12-17,258-260,262,265-270,281-282,284-306,309,317-318,320-323,325-329,331,346-353,355-373,375-378,810,915-917,920,1018,1068,1280,1282-1283,1405,1422,1424-1427,1430-1432,1464-1465,1469,1594-1605,1609,1621-1628,1801-1811,2041,2043
+  s_eba19bad2585c8::t_1a2d782b339ff6 310,312,314,316
+  s_eba19bad2585c8::t_8dda42b858d0bf 308,904,926-932,936
+  s_eba19bad2585c8::t_21a8fa9b4bd238 261,283,307,311,313,315,319,324,330,332-345,354,374,918-919,1406-1407,1428-1429,1466-1467,1606-1607,2042
+apps/backend/src/lookup/lookup.service.ts
+  s_eba19bad2585c8::t_a95a8a09ade1c9 1-5,7-8,86-98,100-106,112-114,116-123,125-134,137-139,142-148,151-160,163-167,171,173-174,176-178,182-185,187-190,193-196,198-201,278,341-347
+  s_eba19bad2585c8::t_1a2d782b339ff6 30,107-108,110-111
+  s_eba19bad2585c8::t_ee68e3c782909f 6,99,109,115,124,135-136,140-141,149-150,161-162,168-170,172,175,179-181,186,191-192,197
+scripts/offline.cjs
+  s_eba19bad2585c8::t_1a2d782b339ff6 7-13
+apps/backend/src/common/catalog-normalization.util.ts
+  s_eba19bad2585c8::t_e0d07929fa92ed 121,136,154
+apps/backend/src/lookup/discovery.ts
+  s_eba19bad2585c8::t_a95a8a09ade1c9 1-7,9,11-15,17-21,23,25-34,51-57,59-65,67-68
+  s_eba19bad2585c8::t_ccda03ebb5502c 8,10,16,22,24,35-50,58,66
+apps/backend/src/scan/dto/scan-response.dto.ts
+  s_eba19bad2585c8::t_1f09be6c19ad5f 81-83
+README.md
+  s_eba19bad2585c8::t_08016622ef2968 216-217
+LOCAL-AUDIT.md
+  s_eba19bad2585c8::t_bfecd3506e0bd8 22-32
+apps/backend/src/common/card-hints.util.ts
+  s_eba19bad2585c8::t_e0d07929fa92ed 6,85,87-90,92-93,96,103,105,107,111
+  s_eba19bad2585c8::t_b45870d808b75d 86,91,104
+apps/backend/src/scan/scan.controller.ts
+  s_eba19bad2585c8::t_1f09be6c19ad5f 33,105,108-111,113-114
+  s_eba19bad2585c8::t_ae3418f356a0c8 5,106-107,112,115-116
+apps/backend/src/scan/dto/discover-scan.dto.ts
+  s_eba19bad2585c8::t_a95a8a09ade1c9 1-14
+package.json
+  s_eba19bad2585c8::t_1a2d782b339ff6 44
+apps/backend/test/card-discovery.spec.ts
+  s_eba19bad2585c8::t_a88536e3205df8 1-195
+scripts/browser.cjs
+  s_eba19bad2585c8::t_1137f4fe845dfd 212-216
+scripts/fixture.cjs
+  s_eba19bad2585c8::t_ac4a6b93d798ae 60-61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2cb5a7a1302b3743ded0ffe52475ceaf47c6a38a",
+  "prompts": {},
+  "sessions": {
+    "s_eba19bad2585c8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c47e-8fa8-77f1-8341-d3955dd40d71",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Michael Shuff <mjshuff23@gmail.com>"
+    }
+  }
+}
