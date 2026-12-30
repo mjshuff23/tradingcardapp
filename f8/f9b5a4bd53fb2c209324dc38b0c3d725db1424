@@ -1,0 +1,19 @@
+apps/backend/test/catalog.service.spec.ts
+  s_eba19bad2585c8::t_129f5197324379 374,392-393,433,437,456,458-483
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f8f9b5a4bd53fb2c209324dc38b0c3d725db1424",
+  "prompts": {},
+  "sessions": {
+    "s_eba19bad2585c8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c47e-8fa8-77f1-8341-d3955dd40d71",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Michael Shuff <mjshuff23@gmail.com>"
+    }
+  }
+}
