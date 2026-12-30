@@ -97,6 +97,10 @@ async function integration() {
       ),
       "Test Nested value Card",
     );
+    assert.equal(
+      extractPageText(parse("<p>   A    B\n   " + "x".repeat(4000) + "</p>")),
+      "A B " + "x".repeat(3196),
+    );
     assert.equal((await a.get(origin + "/health")).status(), 200);
     assert.equal((await a.get(origin + "/api/docs")).status(), 200);
     assert.equal((await a.post(api + "/scans")).status(), 401);
@@ -708,6 +712,7 @@ async function browserCheck() {
         await page.getByText("Original scan", { exact: true }).count(),
         0,
       );
+      assert.equal(await page.getByText("Example", { exact: true }).count(), 0);
       assert.equal(saved.collectionStatus, "OWNED");
       for (const photo of [saved.personalImageUrl, saved.backImageUrl]) {
         assert(photo?.startsWith("/api/v1/cards/"));

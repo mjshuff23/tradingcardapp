@@ -8,6 +8,7 @@ import { TitleNormalizationService } from "../src/catalog/title-normalization.se
 import { DEFAULT_LOCAL_USER } from "../src/common/catalog-normalization.util";
 import { LookupService } from "../src/lookup/lookup.service";
 import { LinkPreviewService } from "../src/scan/link-preview.service";
+import { ScanEnrichmentService } from "../src/scan/scan-enrichment.service";
 import { ScanController } from "../src/scan/scan.controller";
 import { OcrService } from "../src/ocr/ocr.service";
 
@@ -105,6 +106,25 @@ describe("Runtime boundaries", () => {
     ).toMatchObject({ text: "Michael Jordan" });
   });
 
+  it("drops failed, non-HTML and unreachable enrichment pages", async () => {
+    const service = new ScanEnrichmentService(
+      {} as never,
+      config({}),
+      {} as never,
+    );
+    const fetch = jest
+      .spyOn(global, "fetch")
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ card: "unexpected" }))
+      .mockRejectedValueOnce(new Error("connection failed"));
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await expect(
+        service["fetchPageEvidence"]("https://example.org/card"),
+      ).resolves.toBeNull();
+    }
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
   it("keeps source preview responses private", async () => {
     const image = { contentType: "image/jpeg", buffer: Buffer.from("data") };
     const controller = new ScanController(
@@ -145,6 +165,14 @@ describe("Runtime boundaries", () => {
       true,
     );
     expect(req).toHaveProperty("currentUser", DEFAULT_LOCAL_USER);
+    const collector = { id: "collector" };
+    jest
+      .mocked(auth.findUserBySessionToken)
+      .mockResolvedValueOnce(collector as never);
+    await expect(guard.canActivate(context(class Private {}))).resolves.toBe(
+      true,
+    );
+    expect(req).toHaveProperty("currentUser", collector);
   });
 
   it("preserves both existing nodes for a demo scan and updates personal scans", async () => {
