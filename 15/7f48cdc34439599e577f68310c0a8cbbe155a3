@@ -1,0 +1,71 @@
+apps/backend/.env.example
+  s_eba19bad2585c8::t_baeb989ef27d40 39
+apps/backend/eslint.config.mjs
+  s_eba19bad2585c8::t_e1255e5b9ddc1d 13
+apps/backend/src/catalog/catalog.service.ts
+  s_eba19bad2585c8::t_0d83fb9583de06 1,770-773,1001,1180,1211,1225-1227
+apps/backend/src/catalog/title-normalization.service.ts
+  s_eba19bad2585c8::t_5eaea45b968f2b 1,292
+apps/backend/src/common/catalog-normalization.util.ts
+  s_eba19bad2585c8::t_e9f6ad5a0141d0 154
+apps/backend/src/common/runtime.ts
+  s_eba19bad2585c8::t_bf22c854433207 1-2
+apps/backend/src/common/upload.ts
+  s_eba19bad2585c8::t_3604b40fb1bb5e 1-8
+apps/backend/src/import/import.service.ts
+  s_eba19bad2585c8::t_1bcbce4d936680 1,320
+apps/backend/src/lookup/discovery.ts
+  s_eba19bad2585c8::t_c71563d785b17c 10-12,36-38,42-44,50-55,60-66
+apps/backend/src/lookup/lookup.service.ts
+  s_eba19bad2585c8::t_e485c2cdad83ea 1,5-6,34,104,112,117-140,232
+apps/backend/src/main.ts
+  s_eba19bad2585c8::t_4b3f6d468934a2 1,21-28,30,46-47,50,56-59
+apps/backend/src/scan/link-preview.service.ts
+  s_eba19bad2585c8::t_ae0094aaec3bcf 1,21,40
+apps/backend/src/scan/scan.controller.ts
+  s_eba19bad2585c8::t_84f3cab838c931 1,81
+apps/backend/src/scan/scan.service.ts
+  s_eba19bad2585c8::t_54d2eaaaafccfe 1,296-307,314,319,343-347,557-563,567-569,927,938-947,1460,1491
+apps/backend/test/demo-login.spec.ts
+  s_eba19bad2585c8::t_f0102a5b57b3b1 9-12,38-51,53-72
+apps/backend/test/review-boundaries.spec.ts
+  s_eba19bad2585c8::t_cb6394c74b7777 1-172
+apps/backend/src/auth/auth.controller.ts
+  s_eba19bad2585c8::t_3b35918aaeaa3d 1,160
+apps/backend/src/auth/auth.service.ts
+  s_eba19bad2585c8::t_7a07b53b5fe6e9 1,31,260,271
+apps/backend/src/catalog/catalog.controller.ts
+  s_eba19bad2585c8::t_f5d02ccbee5cb5 1,196
+apps/backend/src/import/import.controller.ts
+  s_eba19bad2585c8::t_c13c587162e0f9 1,47
+apps/backend/src/ocr/ocr.service.ts
+  s_eba19bad2585c8::t_024e2c646db513 1,324,342-349,485-486,502
+apps/backend/src/scan/dto/scan-response.dto.ts
+  s_eba19bad2585c8::t_312943633f7ea5 80-90,92-93
+apps/backend/src/scan/scan-enrichment.service.ts
+  s_eba19bad2585c8::t_cdfac45b06769d 1,193,985-991
+apps/backend/src/storage/storage.service.ts
+  s_eba19bad2585c8::t_88b6d220b10e0e 1,53
+apps/backend/test/card-discovery.spec.ts
+  s_eba19bad2585c8::t_0d7ffe4a37ecea 3-7,47-62
+apps/backend/test/storage.service.spec.ts
+  s_eba19bad2585c8::t_9d232f9cae7c02 56-74
+apps/backend/test/swagger.spec.ts
+  s_eba19bad2585c8::t_e4019621b7020b 43-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "157f48cdc34439599e577f68310c0a8cbbe155a3",
+  "prompts": {},
+  "sessions": {
+    "s_eba19bad2585c8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c47e-8fa8-77f1-8341-d3955dd40d71",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Michael Shuff <mjshuff23@gmail.com>"
+    }
+  }
+}
