@@ -1,0 +1,21 @@
+apps/backend/test/review-boundaries.spec.ts
+  s_eba19bad2585c8::t_ebdbbcb1989602 11,109-127,168-175
+scripts/browser.cjs
+  s_eba19bad2585c8::t_4379fec7a03073 100-103,715
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1c3cb1d8fe28e85595872d5a026a921c2a396f1a",
+  "prompts": {},
+  "sessions": {
+    "s_eba19bad2585c8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c47e-8fa8-77f1-8341-d3955dd40d71",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Michael Shuff <mjshuff23@gmail.com>"
+    }
+  }
+}
