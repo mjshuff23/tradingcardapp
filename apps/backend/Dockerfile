@@ -1,11 +1,12 @@
-FROM node:22-bookworm
+FROM node:24.18.0-bookworm
 
 WORKDIR /app
 
 COPY package.json package-lock.json ./
 COPY apps/backend/package.json apps/backend/package.json
 
-RUN npm install -w apps/backend
+COPY apps/frontend/package.json apps/frontend/package.json
+RUN npm install -g npm@11.16.0 && npm ci
 
 COPY apps/backend apps/backend
 

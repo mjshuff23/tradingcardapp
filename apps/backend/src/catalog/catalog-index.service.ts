@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import { Prisma } from "../prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import {
   CatalogDraftInput,
@@ -10,11 +11,15 @@ import {
 export class CatalogIndexService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async upsertCatalogNodes(input: CatalogDraftInput) {
+  async upsertCatalogNodes(
+    input: CatalogDraftInput,
+    db: Pick<Prisma.TransactionClient, "cardDefinition" | "cardSet"> = this
+      .prisma,
+  ) {
     const draft = deriveCatalogDraft(input);
 
     const cardSet = draft.normalizedSetKey
-      ? await this.prisma.cardSet.upsert({
+      ? await db.cardSet.upsert({
           where: { normalizedSetKey: draft.normalizedSetKey },
           update: {
             brand: draft.brand ?? undefined,
@@ -35,7 +40,7 @@ export class CatalogIndexService {
         })
       : null;
 
-    const definition = await this.prisma.cardDefinition.upsert({
+    const definition = await db.cardDefinition.upsert({
       where: { normalizedCardKey: draft.normalizedCardKey },
       update: {
         cardSetId: cardSet?.id ?? undefined,

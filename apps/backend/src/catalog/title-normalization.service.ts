@@ -288,6 +288,7 @@ export class TitleNormalizationService {
       this.configService.get<string>("TITLE_NORMALIZER_AI_ENABLED") === "true";
 
     if (
+      process.env.LOCAL_ONLY === "true" ||
       !aiEnabled ||
       !openAiApiKey ||
       !model ||

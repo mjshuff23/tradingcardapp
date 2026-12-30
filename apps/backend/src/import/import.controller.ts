@@ -43,7 +43,9 @@ export class ImportController {
   })
   @ApiOkResponse({ type: ImportCsvResponseDto })
   @ApiUnauthorizedResponse({ description: "Sign in required." })
-  @UseInterceptors(FileInterceptor("file"))
+  @UseInterceptors(
+    FileInterceptor("file", { limits: { fileSize: 10 * 1024 * 1024 } }),
+  )
   async importCsv(
     @UploadedFile() file: UploadedFileType,
     @CurrentUser() user: User,

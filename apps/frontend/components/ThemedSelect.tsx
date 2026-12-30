@@ -25,7 +25,6 @@ export function ThemedSelect({
   placeholder = 'Select an option',
 }: ThemedSelectProps) {
   const [open, setOpen] = useState(false);
-  const [mounted, setMounted] = useState(false);
   const [menuStyle, setMenuStyle] = useState<CSSProperties | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -36,15 +35,7 @@ export function ThemedSelect({
     [options, value],
   );
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  useEffect(() => {
-    if (disabled) {
-      setOpen(false);
-    }
-  }, [disabled]);
+  if (disabled && open) setOpen(false);
 
   useEffect(() => {
     if (!open || !triggerRef.current || typeof window === 'undefined') {
@@ -108,7 +99,7 @@ export function ThemedSelect({
     };
   }, [open, options.length]);
 
-  const menu = open && mounted && menuStyle
+  const menu = open && menuStyle
     ? createPortal(
         <div
           className="z-[70] overflow-auto rounded-[24px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-lg)] backdrop-blur-2xl"

@@ -77,7 +77,7 @@ export default function SignupPage() {
                 onChange={(event) => setUsername(event.target.value)}
                 minLength={3}
                 maxLength={24}
-                pattern="[a-zA-Z0-9_-]+"
+                pattern="[a-zA-Z0-9_\-]+"
                 title="Username must contain only letters, numbers, underscores, and hyphens"
                 required
               />
@@ -112,7 +112,7 @@ export default function SignupPage() {
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 minLength={12}
-                pattern="^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*(),.?&quot;:{}|<>_\-+=[\]\\/'`;~]).+$"
+                pattern="(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&amp;*\(\),.?&quot;:\{\}\|&lt;&gt;_\-+=\[\]\\\/'`;~]).+"
                 title="Password must be at least 12 characters long and contain at least one uppercase letter, one lowercase letter, one number, and one symbol"
                 required
               />

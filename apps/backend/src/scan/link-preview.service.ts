@@ -17,7 +17,7 @@ export class LinkPreviewService {
   private readonly ttlMs = 1000 * 60 * 60 * 12;
 
   async getPreviewImage(url: string): Promise<string | null> {
-    if (!url) {
+    if (process.env.LOCAL_ONLY === "true" || !url) {
       return null;
     }
 
@@ -36,7 +36,7 @@ export class LinkPreviewService {
   }
 
   shouldProxyPreviewImage(url: string | null | undefined): boolean {
-    if (!url) {
+    if (process.env.LOCAL_ONLY === "true" || !url) {
       return false;
     }
 

@@ -76,6 +76,7 @@ export class LookupService implements OnModuleInit {
   }
 
   private getProviders(): string[] {
+    if (process.env.LOCAL_ONLY === "true") return [];
     const configured =
       this.configService.get<string>("LOOKUP_PROVIDERS") ?? "duckduckgo";
     const providers = new Set(

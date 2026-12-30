@@ -9,11 +9,7 @@ export type MediaReference = {
 };
 
 export type VerificationStatus =
-  | "present"
-  | "missing"
-  | "skipped-http"
-  | "skipped-local"
-  | "skipped-empty";
+  "present" | "missing" | "skipped-http" | "skipped-local" | "skipped-empty";
 
 export type MigrationStatus =
   | "migrated"

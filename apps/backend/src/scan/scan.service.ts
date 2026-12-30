@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
@@ -372,152 +373,160 @@ export class ScanService {
       );
     }
 
-    const { cardDefinition } =
-      await this.catalogIndexService.upsertCatalogNodes(merged);
+    return this.prisma.$transaction(async (tx) => {
+      // A second submission of this scan must not create another physical copy.
+      const claim = await tx.scanJob.updateMany({
+        where: { id: scanId, userId, status: "NEEDS_REVIEW" },
+        data: { status: "CONFIRMED" },
+      });
+      if (!claim.count)
+        throw new ConflictException("Scan is no longer awaiting review.");
+      const { cardDefinition } =
+        await this.catalogIndexService.upsertCatalogNodes(merged, tx);
 
-    if (dto.enrichment) {
-      const currentMetadata =
-        cardDefinition.metadata &&
-        typeof cardDefinition.metadata === "object" &&
-        !Array.isArray(cardDefinition.metadata)
-          ? cardDefinition.metadata
-          : {};
+      if (dto.enrichment) {
+        const currentMetadata =
+          cardDefinition.metadata &&
+          typeof cardDefinition.metadata === "object" &&
+          !Array.isArray(cardDefinition.metadata)
+            ? cardDefinition.metadata
+            : {};
 
-      await this.prisma.cardDefinition.update({
-        where: { id: cardDefinition.id },
-        data: {
-          metadata: {
-            ...currentMetadata,
-            enrichment: {
-              ...(dto.enrichment as unknown as Prisma.JsonObject),
-              acceptedAt: new Date().toISOString(),
-              scanId,
-              candidateId: selectedCandidate.id,
+        await tx.cardDefinition.update({
+          where: { id: cardDefinition.id },
+          data: {
+            metadata: {
+              ...currentMetadata,
+              enrichment: {
+                ...(dto.enrichment as unknown as Prisma.JsonObject),
+                acceptedAt: new Date().toISOString(),
+                scanId,
+                candidateId: selectedCandidate.id,
+              },
             },
           },
-        },
-      });
-    }
+        });
+      }
 
-    const scanDiagnostics = this.parseScanJobDiagnostics(scanJob.diagnostics);
-    const structuredHintCounts =
-      scanDiagnostics?.ocr.structuredHintCounts ?? {
+      const scanDiagnostics = this.parseScanJobDiagnostics(scanJob.diagnostics);
+      const structuredHintCounts = scanDiagnostics?.ocr
+        .structuredHintCounts ?? {
         years: 0,
         seasons: 0,
         cardNumbers: 0,
         brands: 0,
         subsets: 0,
       };
-    const confidence = computePersistedConfidence({
-      score: selectedCandidate.score,
-      validationScore: selectedCandidate.validationScore,
-      overallQuality: scanDiagnostics?.quality.overall ?? 1,
-      frontTextLength: scanDiagnostics?.ocr.frontTextLength ?? 0,
-      backTextLength: scanDiagnostics?.ocr.backTextLength ?? 0,
-      structuredHintCounts,
-    });
+      const confidence = computePersistedConfidence({
+        score: selectedCandidate.score,
+        validationScore: selectedCandidate.validationScore,
+        overallQuality: scanDiagnostics?.quality.overall ?? 1,
+        frontTextLength: scanDiagnostics?.ocr.frontTextLength ?? 0,
+        backTextLength: scanDiagnostics?.ocr.backTextLength ?? 0,
+        structuredHintCounts,
+      });
 
-    await this.prisma.scanCandidate.updateMany({
-      where: { scanJobId: scanId },
-      data: { chosen: false },
-    });
+      await tx.scanCandidate.updateMany({
+        where: { scanJobId: scanId },
+        data: { chosen: false },
+      });
 
-    await this.prisma.scanCandidate.update({
-      where: { id: selectedCandidate.id },
-      data: { chosen: true },
-    });
+      await tx.scanCandidate.update({
+        where: { id: selectedCandidate.id },
+        data: { chosen: true },
+      });
 
-    const keepScanImage = dto.keepScanImage !== false;
-    const frontImageUrl = keepScanImage
-      ? (scanJob.thumbnailImageKey ?? scanJob.originalImageKey)
-      : null;
-    const frontOriginalImageKey = keepScanImage
-      ? scanJob.originalImageKey
-      : null;
-    const frontThumbnailImageKey = keepScanImage
-      ? scanJob.thumbnailImageKey
-      : null;
-    const backImageKey = keepScanImage
-      ? (scanJob.backThumbnailImageKey ?? null)
-      : null;
+      const keepScanImage = dto.keepScanImage !== false;
+      const frontImageUrl = keepScanImage
+        ? (scanJob.thumbnailImageKey ?? scanJob.originalImageKey)
+        : null;
+      const frontOriginalImageKey = keepScanImage
+        ? scanJob.originalImageKey
+        : null;
+      const frontThumbnailImageKey = keepScanImage
+        ? scanJob.thumbnailImageKey
+        : null;
+      const backImageKey = keepScanImage
+        ? (scanJob.backThumbnailImageKey ?? null)
+        : null;
 
-    const record =
-      (dto.collectionStatus ?? CollectionStatus.OWNED) ===
-      CollectionStatus.WANTED
-        ? await this.prisma.userWishlist.upsert({
-            where: {
-              userId_cardDefinitionId: {
+      const record =
+        (dto.collectionStatus ?? CollectionStatus.OWNED) ===
+        CollectionStatus.WANTED
+          ? await tx.userWishlist.upsert({
+              where: {
+                userId_cardDefinitionId: {
+                  userId,
+                  cardDefinitionId: cardDefinition.id,
+                },
+              },
+              update: {
+                imageUrl: frontImageUrl,
+                originalImageKey: frontOriginalImageKey,
+                thumbnailImageKey: frontThumbnailImageKey,
+                frontImageKey: frontImageUrl,
+                backImageKey,
+                notes: dto.draft?.notes ?? undefined,
+                priority: dto.draft?.priority ?? undefined,
+                confidence,
+                scanJobId: scanJob.id,
+              },
+              create: {
                 userId,
                 cardDefinitionId: cardDefinition.id,
+                imageUrl: frontImageUrl,
+                originalImageKey: frontOriginalImageKey,
+                thumbnailImageKey: frontThumbnailImageKey,
+                frontImageKey: frontImageUrl,
+                backImageKey,
+                notes: dto.draft?.notes ?? null,
+                priority: dto.draft?.priority ?? null,
+                confidence,
+                scanJobId: scanJob.id,
               },
-            },
-            update: {
-              imageUrl: frontImageUrl,
-              originalImageKey: frontOriginalImageKey,
-              thumbnailImageKey: frontThumbnailImageKey,
-              frontImageKey: frontImageUrl,
-              backImageKey,
-              notes: dto.draft?.notes ?? undefined,
-              priority: dto.draft?.priority ?? undefined,
-              confidence,
-              scanJobId: scanJob.id,
-            },
-            create: {
-              userId,
-              cardDefinitionId: cardDefinition.id,
-              imageUrl: frontImageUrl,
-              originalImageKey: frontOriginalImageKey,
-              thumbnailImageKey: frontThumbnailImageKey,
-              frontImageKey: frontImageUrl,
-              backImageKey,
-              notes: dto.draft?.notes ?? null,
-              priority: dto.draft?.priority ?? null,
-              confidence,
-              scanJobId: scanJob.id,
-            },
-          })
-        : await this.prisma.userCard.create({
-            data: {
-              userId,
-              cardDefinitionId: cardDefinition.id,
-              imageUrl: frontImageUrl,
-              originalImageKey: frontOriginalImageKey,
-              thumbnailImageKey: frontThumbnailImageKey,
-              frontImageKey: frontImageUrl,
-              backImageKey,
-              condition: dto.draft?.condition ?? null,
-              isAutographed: dto.draft?.isAutographed ?? false,
-              autographFormat: dto.draft?.autographFormat ?? null,
-              isForTrade: dto.draft?.isForTrade ?? false,
-              isForSale: dto.draft?.isForSale ?? false,
-              askingPriceCents: dto.draft?.askingPriceCents ?? null,
-              notes: dto.draft?.notes ?? null,
-              gradeEstimate: dto.draft?.gradeEstimate ?? null,
-              confidence,
-              scanJobId: scanJob.id,
-            },
-          });
+            })
+          : await tx.userCard.create({
+              data: {
+                userId,
+                cardDefinitionId: cardDefinition.id,
+                imageUrl: frontImageUrl,
+                originalImageKey: frontOriginalImageKey,
+                thumbnailImageKey: frontThumbnailImageKey,
+                frontImageKey: frontImageUrl,
+                backImageKey,
+                condition: dto.draft?.condition ?? null,
+                isAutographed: dto.draft?.isAutographed ?? false,
+                autographFormat: dto.draft?.autographFormat ?? null,
+                isForTrade: dto.draft?.isForTrade ?? false,
+                isForSale: dto.draft?.isForSale ?? false,
+                askingPriceCents: dto.draft?.askingPriceCents ?? null,
+                notes: dto.draft?.notes ?? null,
+                gradeEstimate: dto.draft?.gradeEstimate ?? null,
+                confidence,
+                scanJobId: scanJob.id,
+              },
+            });
 
-    if (dto.promoteToCanonical && keepScanImage && scanJob.thumbnailImageKey) {
-      await this.prisma.cardDefinition.update({
-        where: { id: cardDefinition.id },
-        data: {
-          canonicalImageUrl: null,
-          canonicalOriginalImageKey: scanJob.originalImageKey,
-          canonicalThumbnailImageKey: scanJob.thumbnailImageKey,
-          canonicalSourceUserId: userId,
-          canonicalSelectedAt: new Date(),
-          canonicalSelectedByUserId: userId,
-        },
-      });
-    }
+      if (
+        dto.promoteToCanonical &&
+        keepScanImage &&
+        scanJob.thumbnailImageKey
+      ) {
+        await tx.cardDefinition.update({
+          where: { id: cardDefinition.id },
+          data: {
+            canonicalImageUrl: null,
+            canonicalOriginalImageKey: scanJob.originalImageKey,
+            canonicalThumbnailImageKey: scanJob.thumbnailImageKey,
+            canonicalSourceUserId: userId,
+            canonicalSelectedAt: new Date(),
+            canonicalSelectedByUserId: userId,
+          },
+        });
+      }
 
-    await this.prisma.scanJob.update({
-      where: { id: scanJob.id },
-      data: { status: "CONFIRMED" },
+      return { id: record.id };
     });
-
-    return { id: record.id };
   }
 
   private async processScan(
@@ -1001,10 +1010,8 @@ export class ScanService {
         raw.info.width,
         raw.info.height,
       ),
-      exposureMean:
-        typeof channel?.mean === "number" ? channel.mean : null,
-      exposureStdDev:
-        typeof channel?.stdev === "number" ? channel.stdev : null,
+      exposureMean: typeof channel?.mean === "number" ? channel.mean : null,
+      exposureStdDev: typeof channel?.stdev === "number" ? channel.stdev : null,
     };
   }
 
@@ -1081,7 +1088,8 @@ export class ScanService {
         frontTextLength: input.ocrResult?.frontText.length ?? 0,
         backTextLength: input.ocrResult?.backText.length ?? 0,
         structuredHintCounts,
-        provider: input.ocrResult?.provider ?? this.ocrService.getProviderName(),
+        provider:
+          input.ocrResult?.provider ?? this.ocrService.getProviderName(),
         usedFallback: input.ocrResult?.usedFallback ?? false,
       },
       lookup: {
@@ -1245,7 +1253,7 @@ export class ScanService {
     searchable: string,
     hints: SourceHint[],
   ): SourceHint[] {
-    if (!hints.length) {
+    if (process.env.LOCAL_ONLY === "true" || !hints.length) {
       return [];
     }
 
@@ -1276,7 +1284,7 @@ export class ScanService {
     candidateId: number,
     hints: SourceHint[],
   ): Promise<SourceHint[]> {
-    if (!hints.length) {
+    if (process.env.LOCAL_ONLY === "true" || !hints.length) {
       return [];
     }
 

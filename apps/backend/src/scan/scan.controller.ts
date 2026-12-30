@@ -16,6 +16,7 @@ import {
   ApiBadRequestResponse,
   ApiBody,
   ApiConsumes,
+  ApiConflictResponse,
   ApiCookieAuth,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -68,10 +69,13 @@ export class ScanController {
   @ApiBadRequestResponse({ description: "Front image file is required." })
   @ApiUnauthorizedResponse({ description: "Sign in required." })
   @UseInterceptors(
-    FileFieldsInterceptor([
-      { name: "image", maxCount: 1 },
-      { name: "backImage", maxCount: 1 },
-    ]),
+    FileFieldsInterceptor(
+      [
+        { name: "image", maxCount: 1 },
+        { name: "backImage", maxCount: 1 },
+      ],
+      { limits: { fileSize: 10 * 1024 * 1024 } },
+    ),
   )
   async createScan(
     @UploadedFiles() files: UploadedFileFields,
@@ -137,7 +141,7 @@ export class ScanController {
       hintUrl ?? "",
     );
     res.setHeader("Content-Type", image.contentType);
-    res.setHeader("Cache-Control", "public, max-age=43200");
+    res.setHeader("Cache-Control", "private, no-store");
     res.send(image.buffer);
   }
 
@@ -165,6 +169,7 @@ export class ScanController {
   @Post(":scanId/confirm")
   @ApiOperation({ summary: "Confirm selected scan candidate and save card" })
   @ApiOkResponse({ type: ConfirmScanResponseDto })
+  @ApiConflictResponse({ description: "Scan is no longer awaiting review." })
   @ApiBadRequestResponse({ description: "Invalid confirmation payload." })
   @ApiNotFoundResponse({ description: "Scan not found." })
   async confirmScan(

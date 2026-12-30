@@ -442,7 +442,15 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
               );
             }
           },
-          cachePath: "/tmp/tesseract-cache",
+          cachePath: process.env.OCR_CACHE_PATH ?? "/tmp/tesseract-cache",
+          ...(process.env.LOCAL_ONLY === "true"
+            ? {
+                langPath:
+                  path.dirname(
+                    require.resolve("@tesseract.js-data/eng/package.json"),
+                  ) + "/4.0.0_best_int",
+              }
+            : {}),
         },
       );
     }

@@ -52,7 +52,7 @@ export class AuthService {
       where: { email: dto.email },
     });
 
-    if (!user) {
+    if (!user || user.id === DEFAULT_LOCAL_USER.id) {
       throw new UnauthorizedException("Invalid email or password.");
     }
 
@@ -93,7 +93,7 @@ export class AuthService {
     }
 
     if (session.expiresAt.getTime() <= Date.now()) {
-      await this.prisma.session.delete({
+      await this.prisma.session.deleteMany({
         where: { sessionToken },
       });
       return null;
@@ -232,7 +232,7 @@ export class AuthService {
     }
 
     if (user.pfpUrl && isHttpUrl(user.pfpUrl)) {
-      return user.pfpUrl;
+      return process.env.LOCAL_ONLY === "true" ? null : user.pfpUrl;
     }
 
     if (user.pfpUrl) {
@@ -243,6 +243,8 @@ export class AuthService {
   }
 
   private async fetchExternalImage(url: string) {
+    if (process.env.LOCAL_ONLY === "true")
+      throw new NotFoundException("Remote images disabled.");
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 5000);
 

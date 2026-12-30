@@ -38,7 +38,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   useEffect(() => {
-    void refresh().finally(() => setLoading(false));
+    let active = true;
+    void getCurrentSession()
+      .then((next) => { if (active) setSession(next); })
+      .catch(() => { if (active) setSession({ authenticated: false, user: null }); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, []);
 
   const value = useMemo<AuthContextValue>(

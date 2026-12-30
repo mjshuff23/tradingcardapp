@@ -4,7 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useState,
+  useSyncExternalStore,
 } from 'react';
 
 export type Theme = 'dark' | 'light';
@@ -22,31 +22,30 @@ function applyTheme(theme: Theme) {
   document.documentElement.dataset.theme = theme;
 }
 
-export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>('dark');
+function subscribe(listener: () => void) {
+  window.addEventListener('storage', listener);
+  window.addEventListener('themechange', listener);
+  return () => {
+    window.removeEventListener('storage', listener);
+    window.removeEventListener('themechange', listener);
+  };
+}
 
-  useEffect(() => {
-    const stored = window.localStorage.getItem(STORAGE_KEY);
-    const nextTheme = stored === 'light' ? 'light' : 'dark';
-    setThemeState(nextTheme);
-    applyTheme(nextTheme);
-  }, []);
+function setTheme(theme: Theme) {
+  window.localStorage.setItem(STORAGE_KEY, theme);
+  window.dispatchEvent(new Event('themechange'));
+}
+
+export function ThemeProvider({ children }: { children: ReactNode }) {
+  const theme = useSyncExternalStore<Theme>(
+    subscribe,
+    () => window.localStorage.getItem(STORAGE_KEY) === 'light' ? 'light' : 'dark',
+    () => 'dark',
+  );
+  useEffect(() => applyTheme(theme), [theme]);
 
   const value = useMemo<ThemeContextValue>(
-    () => ({
-      theme,
-      setTheme: (nextTheme) => {
-        setThemeState(nextTheme);
-        window.localStorage.setItem(STORAGE_KEY, nextTheme);
-        applyTheme(nextTheme);
-      },
-      toggleTheme: () => {
-        const nextTheme = theme === 'dark' ? 'light' : 'dark';
-        setThemeState(nextTheme);
-        window.localStorage.setItem(STORAGE_KEY, nextTheme);
-        applyTheme(nextTheme);
-      },
-    }),
+    () => ({ theme, setTheme, toggleTheme: () => setTheme(theme === 'dark' ? 'light' : 'dark') }),
     [theme],
   );
 

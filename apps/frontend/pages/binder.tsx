@@ -1,6 +1,6 @@
 import Head from 'next/head';
 import Link from 'next/link';
-import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { CardImage } from '../components/CardImage';
 import { PageHeader } from '../components/PageHeader';
@@ -21,7 +21,6 @@ import {
   cn,
   fieldLabelClass,
   finePrintClass,
-  ghostButtonClass,
   hiddenFileInputClass,
   inputClass,
   messageClass,
@@ -31,7 +30,6 @@ import {
   sectionHeaderClass,
   softSurfaceClass,
   surfaceClass,
-  surfaceCopyClass,
   surfaceTitleClass,
   tableScrollClass,
   tableWrapClass,
@@ -365,26 +363,30 @@ function readBinderPreferences(key: string | null): BinderPreferences | null {
 
 export default function BinderPage() {
   const { authenticated, loading, user } = useAuth();
-  const [queryState, setQueryState] = useState<BinderQueryState>({
+  const preferenceKey = loading ? null : `binder-table-preferences:${authenticated && user ? user.id : 'demo'}`;
+  return <Binder key={preferenceKey} preferenceKey={preferenceKey} />;
+}
+
+function Binder({ preferenceKey }: { preferenceKey: string | null }) {
+  const { authenticated, loading } = useAuth();
+  const [stored] = useState(() => preferenceKey ? readBinderPreferences(preferenceKey) : null);
+  const [initialQuery] = useState<BinderQueryState>({
     q: '',
     queryMode: 'text',
     filter: 'ALL',
-    sortBy: 'updatedAt',
-    sortDirection: 'desc',
+    sortBy: stored?.sortBy ?? 'updatedAt',
+    sortDirection: stored?.sortDirection ?? 'desc',
   });
-  const [visibleColumns, setVisibleColumns] = useState<ColumnKey[]>(DEFAULT_VISIBLE_COLUMNS);
+  const [queryState, setQueryState] = useState(initialQuery);
+  const [visibleColumns, setVisibleColumns] = useState(() => sanitizeVisibleColumns(stored?.visibleColumns));
   const [cards, setCards] = useState<CardListItem[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(Boolean(preferenceKey));
   const [error, setError] = useState<string | null>(null);
   const [csvBusy, setCsvBusy] = useState(false);
   const [csvMessage, setCsvMessage] = useState<string | null>(null);
   const [total, setTotal] = useState(0);
   const [columnPickerOpen, setColumnPickerOpen] = useState(false);
   const pickerRef = useRef<HTMLDivElement | null>(null);
-
-  const preferenceKey = !loading
-    ? `binder-table-preferences:${authenticated && user ? user.id : 'demo'}`
-    : null;
 
   const ownedCount = cards.filter((card) => card.collectionStatus === 'OWNED').length;
   const wantedCount = cards.filter((card) => card.collectionStatus === 'WANTED').length;
@@ -408,25 +410,25 @@ export default function BinderPage() {
     window.localStorage.setItem(preferenceKey, JSON.stringify(payload));
   };
 
-  const loadCards = async (nextState: BinderQueryState) => {
+  const fetchCards = (nextState: BinderQueryState) =>
+    listCards({
+      q: nextState.q || undefined,
+      collectionStatus: nextState.filter,
+      queryMode: nextState.queryMode,
+      sortBy: nextState.sortBy,
+      sortDirection: nextState.sortDirection,
+    })
+      .then((response) => {
+        setCards(response.items);
+        setTotal(response.pagination.total);
+      })
+      .catch((fetchError: Error) => setError(fetchError.message))
+      .finally(() => setBusy(false));
+
+  const loadCards = (nextState: BinderQueryState) => {
     setBusy(true);
     setError(null);
-
-    try {
-      const response = await listCards({
-        q: nextState.q || undefined,
-        collectionStatus: nextState.filter,
-        queryMode: nextState.queryMode,
-        sortBy: nextState.sortBy,
-        sortDirection: nextState.sortDirection,
-      });
-      setCards(response.items);
-      setTotal(response.pagination.total);
-    } catch (fetchError) {
-      setError((fetchError as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    return fetchCards(nextState);
   };
 
   useEffect(() => {
@@ -434,19 +436,8 @@ export default function BinderPage() {
       return;
     }
 
-    const stored = readBinderPreferences(preferenceKey);
-    const nextState: BinderQueryState = {
-      q: '',
-      queryMode: 'text',
-      filter: 'ALL',
-      sortBy: stored?.sortBy ?? 'updatedAt',
-      sortDirection: stored?.sortDirection ?? 'desc',
-    };
-    const nextColumns = sanitizeVisibleColumns(stored?.visibleColumns);
-    setVisibleColumns(nextColumns);
-    setQueryState(nextState);
-    void loadCards(nextState);
-  }, [loading, preferenceKey]);
+    void fetchCards(initialQuery);
+  }, [loading, preferenceKey, initialQuery]);
 
   useEffect(() => {
     if (!columnPickerOpen) {
@@ -534,7 +525,7 @@ export default function BinderPage() {
     persistPreferences(queryState, sanitized);
   };
 
-  const columns: BinderColumn[] = useMemo(() => {
+  const buildColumns = (): BinderColumn[] => {
     const metricCell = (value: ReactNode, secondary?: ReactNode) => (
       <div className="flex min-w-[120px] flex-col gap-1">
         <span className="text-sm font-medium text-[var(--text)]">{value}</span>
@@ -804,7 +795,8 @@ export default function BinderPage() {
         render: (card) => metricCell(card.record.isAutographed ? 'Yes' : 'No'),
       },
     ];
-  }, [authenticated, queryState, visibleColumns]);
+  };
+  const columns = buildColumns();
 
   const visibleColumnConfig = columns.filter((column) => visibleColumns.includes(column.key));
 

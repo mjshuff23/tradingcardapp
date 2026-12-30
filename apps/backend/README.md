@@ -155,7 +155,7 @@ npm exec -w apps/backend prisma generate
 npm exec -w apps/backend prisma migrate dev
 ```
 
-Hosted bootstrap / seed:
+Manual seed (uses the existing catalog and can include account data, never run for the isolated demo):
 
 ```bash
 npm run db:migrate -w apps/backend
@@ -212,4 +212,4 @@ Current OCR/matching behavior:
 - Front/back OCR hints are merged, with extra region crops for top banner, side text, and card-number strips.
 - Structured hints extracted: `year`, `card number`, `brand`, `season`, `set/category` hints where available.
 - Candidate scoring is weighted using token overlap + fuzzy similarity + structured hint bonuses.
-- Reverse lookup always uses DuckDuckGo and auto-enables Google Vision enrichment when credentials are present.
+- When LOCAL_ONLY=true, remote lookups, AI enrichment and external image requests are disabled. Otherwise reverse lookup uses DuckDuckGo and auto-enables Google Vision enrichment when credentials are present.

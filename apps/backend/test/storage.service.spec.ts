@@ -82,7 +82,9 @@ describe("StorageService", () => {
   });
 
   it("throws on deployed S3 upload failures when local fallback is disabled", async () => {
-    jest.spyOn(S3Client.prototype, "send").mockRejectedValue(new Error("s3 down"));
+    jest
+      .spyOn(S3Client.prototype, "send")
+      .mockRejectedValue(new Error("s3 down"));
     const service = new StorageService(
       createConfigService({
         S3_REGION: "us-east-1",

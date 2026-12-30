@@ -994,6 +994,8 @@ export class CatalogService {
   private async fetchExternalImage(
     url: string,
   ): Promise<{ buffer: Buffer; contentType: string }> {
+    if (process.env.LOCAL_ONLY === "true")
+      throw new NotFoundException("Remote images disabled.");
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 5000);
 

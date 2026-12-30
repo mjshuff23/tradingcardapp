@@ -46,8 +46,9 @@ describe("storage-ops.util", () => {
 
     expect(groups).toHaveLength(4);
 
-    const verification = await verifyGroupedMedia(groups, async (group) =>
-      group.key !== "user-cards/scans/original/missing.jpg",
+    const verification = await verifyGroupedMedia(
+      groups,
+      async (group) => group.key !== "user-cards/scans/original/missing.jpg",
     );
 
     expect(verification.counts).toMatchObject({

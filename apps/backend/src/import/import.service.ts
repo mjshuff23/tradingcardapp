@@ -316,6 +316,7 @@ export class ImportService {
   }
 
   private async importImageFromUrl(imageUrl: string) {
+    if (process.env.LOCAL_ONLY === "true") return null;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 5000);
 

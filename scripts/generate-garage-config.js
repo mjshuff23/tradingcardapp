@@ -61,5 +61,6 @@ if (missing.size > 0) {
   process.exit(1);
 }
 
-fs.writeFileSync(outputPath, rendered);
+fs.writeFileSync(outputPath, rendered, { mode: 0o600 });
+fs.chmodSync(outputPath, 0o600);
 console.log(`Wrote ${outputPath}`);

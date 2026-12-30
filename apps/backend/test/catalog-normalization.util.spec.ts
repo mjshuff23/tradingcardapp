@@ -61,8 +61,8 @@ describe("catalog-normalization.util", () => {
 
   it("does not treat card number labels inside words as explicit mentions", () => {
     expect(inferCardNumber("Michael Jordan not 466")).toBeNull();
-    expect(stripExplicitCardNumberMentions("Michael Jordan numberplate 466")).toBe(
-      "Michael Jordan numberplate 466",
-    );
+    expect(
+      stripExplicitCardNumberMentions("Michael Jordan numberplate 466"),
+    ).toBe("Michael Jordan numberplate 466");
   });
 });

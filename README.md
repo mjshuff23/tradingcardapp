@@ -13,9 +13,15 @@ Roadmap from MVP to end-state is documented in `roadmap.md`.
 
 ## Prerequisites
 
-- Node.js 22+
-- npm 10+
+- Node.js 24.18.x or newer 24.x (see .nvmrc)
+- npm 11.16.x or newer 11.x
 - Docker + Docker Compose
+
+## Isolated local rehearsal
+
+Use the [local runbook and audit results](LOCAL-AUDIT.md) for synthetic data,
+offline OCR, compiled app startup and end-to-end checks. Run that procedure in a
+fresh worktree **before** manually creating any environment files.
 
 ## Environment
 
@@ -25,7 +31,8 @@ Roadmap from MVP to end-state is documented in `roadmap.md`.
 - `apps/backend/.env.example` -> `apps/backend/.env`
 - `apps/frontend/.env.example` -> `apps/frontend/.env`
 
-1. Garage config is generated from template:
+2. Set `POSTGRES_PASSWORD` in the root `.env`. Use a URL-safe value and keep the host-side `DATABASE_URL` settings in sync. Compose builds the container URL using the database service name. For an existing volume, use its current password.
+3. Garage config is generated from template:
 
 - Source: `garage.toml.template`
 - Generated: `garage.toml` (gitignored)
@@ -206,7 +213,7 @@ Migration uses the configured target `S3_*` variables and optional `SOURCE_S3_*`
 ## Notes
 
 - OCR defaults to `tesseract` in backend (`OCR_PROVIDER=tesseract`) with fallback mode available via `OCR_PROVIDER=stub`.
-- Reverse lookup always includes `duckduckgo`, and automatically layers in `google_vision` when Google Vision credentials are configured.
+- Outside local-only mode, reverse lookup includes `duckduckgo`, and automatically layers in `google_vision` when Google Vision credentials are configured.
 - Scan upload supports `image` (front, required) and `backImage` (optional but recommended).
 - Matching now uses weighted scoring with structured OCR hints (`year`, `card number`, `brand`, `season`, `set`) when available.
 - CSV import supports `imageUrl`/`image_url` to fetch card images and store them in Garage/S3.

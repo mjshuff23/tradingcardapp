@@ -1,7 +1,7 @@
 import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { AppShell } from '../../../components/AppShell';
 import { CardImage } from '../../../components/CardImage';
 import { PageHeader } from '../../../components/PageHeader';
@@ -400,7 +400,7 @@ export default function FinalizeScanPage() {
     return scan.candidates[0] ?? null;
   }, [candidateId, scan]);
 
-  const runWebEnrichment = async (baseForm: FinalizeFormState, candidate: ScanCandidate) => {
+  const runWebEnrichment = useCallback(async (baseForm: FinalizeFormState, candidate: ScanCandidate) => {
     if (!scanId) {
       return;
     }
@@ -430,7 +430,7 @@ export default function FinalizeScanPage() {
     } finally {
       setEnriching(false);
     }
-  };
+  }, [scanId]);
 
   useEffect(() => {
     if (!authenticated || !scanId || Number.isNaN(scanId)) {
@@ -505,7 +505,7 @@ export default function FinalizeScanPage() {
     return () => {
       stopped = true;
     };
-  }, [authenticated, candidateId, scanId]);
+  }, [authenticated, candidateId, scanId, runWebEnrichment]);
 
   const handleNormalize = async () => {
     if (!form) {

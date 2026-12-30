@@ -107,7 +107,9 @@ export function totalStructuredHintCount(counts: StructuredHintCounts): number {
   );
 }
 
-export function hasStrongStructuredHints(counts: StructuredHintCounts): boolean {
+export function hasStrongStructuredHints(
+  counts: StructuredHintCounts,
+): boolean {
   if (counts.cardNumbers > 0) {
     return true;
   }
@@ -132,7 +134,9 @@ export function computeImageQualityFromSignals(input: {
     width && height ? Math.min(width, height) / 900 : 0,
   );
   const aspectScore =
-    aspectRatio === null ? 0 : clamp01(1 - Math.abs(aspectRatio - 0.714) / 0.25);
+    aspectRatio === null
+      ? 0
+      : clamp01(1 - Math.abs(aspectRatio - 0.714) / 0.25);
   const blurScore = clamp01((input.blurProxy ?? 0) / 24);
   const exposureScore = clamp01(
     input.exposureMean === null
@@ -225,7 +229,7 @@ export function computeOverallQuality(
     return front.score;
   }
 
-  return Number((((front.score * 0.65) + (back.score * 0.35))).toFixed(3));
+  return Number((front.score * 0.65 + back.score * 0.35).toFixed(3));
 }
 
 export function computePersistedConfidence(input: {
@@ -242,7 +246,10 @@ export function computePersistedConfidence(input: {
   let confidence = Number((baseConfidence * qualityMultiplier).toFixed(3));
 
   const totalOcrLength = input.frontTextLength + input.backTextLength;
-  if (totalOcrLength < 24 && !hasStrongStructuredHints(input.structuredHintCounts)) {
+  if (
+    totalOcrLength < 24 &&
+    !hasStrongStructuredHints(input.structuredHintCounts)
+  ) {
     confidence = Math.min(confidence, 0.6);
   }
 

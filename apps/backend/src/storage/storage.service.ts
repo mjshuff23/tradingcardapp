@@ -48,7 +48,9 @@ export class StorageService {
       this.configService.get<string>("S3_CARD_BUCKET") ?? defaultBucket;
     this.endpoint = endpoint;
     this.region = region;
-    this.allowLocalFallback = this.shouldAllowLocalFallback(endpoint, region);
+    this.allowLocalFallback =
+      process.env.LOCAL_ONLY !== "true" &&
+      this.shouldAllowLocalFallback(endpoint, region);
 
     this.s3Client = new S3Client({
       endpoint,
@@ -226,7 +228,9 @@ export class StorageService {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (!this.allowLocalFallback) {
-        this.logger.error(`S3 upload failed without local fallback: ${message}`);
+        this.logger.error(
+          `S3 upload failed without local fallback: ${message}`,
+        );
         throw error;
       }
 
@@ -333,8 +337,13 @@ export class StorageService {
     const code =
       typeof error === "object" && error !== null
         ? String(
-            (error as { name?: string; Code?: string; $metadata?: { httpStatusCode?: number } })
-              .Code ??
+            (
+              error as {
+                name?: string;
+                Code?: string;
+                $metadata?: { httpStatusCode?: number };
+              }
+            ).Code ??
               (error as { name?: string }).name ??
               "",
           )

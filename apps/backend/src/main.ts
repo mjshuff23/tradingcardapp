@@ -34,7 +34,7 @@ async function bootstrap() {
   SwaggerModule.setup("api/docs", app, swaggerDocument);
 
   const port = process.env.PORT ? Number(process.env.PORT) : 3001;
-  await app.listen(port);
+  await app.listen(port, process.env.HOST ?? "0.0.0.0");
 }
 
 function buildCorsOriginMatcher() {
@@ -57,12 +57,12 @@ function buildCorsOriginMatcher() {
       return;
     }
 
-    if (isLocalDevOrigin(origin)) {
+    if (process.env.NODE_ENV !== "production" && isLocalDevOrigin(origin)) {
       callback(null, true);
       return;
     }
 
-    callback(new Error(`CORS blocked for origin: ${origin}`), false);
+    callback(null, false);
   };
 }
 

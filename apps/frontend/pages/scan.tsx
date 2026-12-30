@@ -94,33 +94,13 @@ export default function ScanPage() {
   const [frontPreview, setFrontPreview] = useState<string | null>(null);
   const [backPreview, setBackPreview] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!frontImageFile) {
-      setFrontPreview(null);
-      return;
-    }
+  useEffect(() => () => {
+    if (frontPreview) URL.revokeObjectURL(frontPreview);
+  }, [frontPreview]);
 
-    const previewUrl = URL.createObjectURL(frontImageFile);
-    setFrontPreview(previewUrl);
-
-    return () => {
-      URL.revokeObjectURL(previewUrl);
-    };
-  }, [frontImageFile]);
-
-  useEffect(() => {
-    if (!backImageFile) {
-      setBackPreview(null);
-      return;
-    }
-
-    const previewUrl = URL.createObjectURL(backImageFile);
-    setBackPreview(previewUrl);
-
-    return () => {
-      URL.revokeObjectURL(previewUrl);
-    };
-  }, [backImageFile]);
+  useEffect(() => () => {
+    if (backPreview) URL.revokeObjectURL(backPreview);
+  }, [backPreview]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -198,14 +178,20 @@ export default function ScanPage() {
                   required
                   helperText="Use a sharp photo with the full card visible and minimal glare."
                   file={frontImageFile}
-                  onChange={setFrontImageFile}
+                  onChange={(file) => {
+                    setFrontImageFile(file);
+                    setFrontPreview(file ? URL.createObjectURL(file) : null);
+                  }}
                 />
 
                 <UploadChoiceField
                   label="Back image"
                   helperText="Optional, but recommended if the back includes card number, year, or brand data."
                   file={backImageFile}
-                  onChange={setBackImageFile}
+                  onChange={(file) => {
+                    setBackImageFile(file);
+                    setBackPreview(file ? URL.createObjectURL(file) : null);
+                  }}
                 />
 
                 {error ? <p className={messageClass('error')}>{error}</p> : null}

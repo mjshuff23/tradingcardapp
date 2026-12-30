@@ -189,6 +189,7 @@ export class ScanEnrichmentService {
   }
 
   private getProviderOrder() {
+    if (process.env.LOCAL_ONLY === "true") return [];
     const configured =
       this.configService.get<string>(
         "CARD_METADATA_ENRICHMENT_PROVIDER_ORDER",
@@ -467,19 +468,8 @@ export class ScanEnrichmentService {
       )
         .map((match) => match[1])
         .join(" ");
-      const { parseHTML } = await import("linkedom");
-      const { document } = parseHTML(html);
-      for (const element of Array.from(
-        document.querySelectorAll("script,style"),
-      )) {
-        element.remove();
-      }
-      const sanitizedHtmlWithoutScriptsAndStyles =
-        document.documentElement?.outerHTML ?? html;
-      const plainText = this.stripHtml(sanitizedHtmlWithoutScriptsAndStyles)
-        .replace(/\s+/g, " ")
-        .trim()
-        .slice(0, 3200);
+      const { parse } = await import("parse5");
+      const plainText = extractPageText(parse(html));
 
       return {
         title,
@@ -977,4 +967,24 @@ export class ScanEnrichmentService {
 
     return value;
   }
+}
+
+// Traverse iteratively and skip executable/style content, even in deep documents.
+export function extractPageText(
+  document: import("parse5", {
+    with: { "resolution-mode": "import" },
+  }).DefaultTreeAdapterMap["document"],
+) {
+  const pending = [...document.childNodes].reverse();
+  const text: string[] = [];
+  while (pending.length) {
+    const node = pending.pop()!;
+    if (node.nodeName === "script" || node.nodeName === "style") continue;
+    if ("value" in node) text.push(node.value);
+    if ("childNodes" in node) {
+      for (let i = node.childNodes.length - 1; i >= 0; i--)
+        pending.push(node.childNodes[i]);
+    }
+  }
+  return text.join(" ").replace(/\s+/g, " ").trim().slice(0, 3200);
 }
