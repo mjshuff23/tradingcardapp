@@ -371,7 +371,7 @@ describe("CatalogService", () => {
     });
   });
 
-  it("keeps empty sort values last for both ascending and descending inventory sorts", async () => {
+  function createListService(wishlist: UserWishlistRow[] = []) {
     const createdAt = new Date("2026-04-08T12:00:00Z");
     const updatedAt = new Date("2026-04-08T12:05:00Z");
     const prisma = {
@@ -389,8 +389,8 @@ describe("CatalogService", () => {
             thumbnailImageKey: null,
             frontImageKey: null,
             backImageKey: null,
-            isForTrade: false,
-            isForSale: false,
+            isForTrade: true,
+            isForSale: true,
             askingPriceCents: null,
             notes: null,
             gradeEstimate: "BGS 9",
@@ -430,11 +430,11 @@ describe("CatalogService", () => {
         ]),
       },
       userWishlist: {
-        findMany: jest.fn(async () => []),
+        findMany: jest.fn(async () => wishlist),
       },
     };
 
-    const service = new CatalogService(
+    return new CatalogService(
       prisma as never,
       {} as never,
       {} as never,
@@ -453,7 +453,34 @@ describe("CatalogService", () => {
       } as never,
       {} as never,
     );
+  }
 
+  it.each([
+    [undefined, { owned: 2, wanted: 1, tradeOrSale: 1 }],
+    [CollectionStatus.OWNED, { owned: 2, wanted: 0, tradeOrSale: 1 }],
+    [CollectionStatus.WANTED, { owned: 0, wanted: 1, tradeOrSale: 0 }],
+  ] as const)(
+    "summarizes all matching cards before pagination for status %s",
+    async (collectionStatus, summary) => {
+      const { state } = createServiceWithWantedRow();
+      const service = createListService([state.userWishlist!]);
+      const result = await service.listCards({
+        userId,
+        collectionStatus,
+        pageSize: 1,
+      });
+
+      expect(result.summary).toEqual(summary);
+      expect(result.pagination.total).toBe(summary.owned + summary.wanted);
+      expect(result.items).toHaveLength(1);
+      if (collectionStatus) {
+        expect(result.items[0].collectionStatus).toBe(collectionStatus);
+      }
+    },
+  );
+
+  it("keeps empty sort values last for both ascending and descending inventory sorts", async () => {
+    const service = createListService();
     const ascending = await service.listCards({
       userId,
       sortBy: CardSortBy.GRADE_ESTIMATE,
