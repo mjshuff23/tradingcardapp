@@ -1,0 +1,19 @@
+.gitignore
+  s_eba19bad2585c8::t_d23fd9539218cd 48-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f36999bb702c2f6503755c0ff0ae796af53e6c86",
+  "prompts": {},
+  "sessions": {
+    "s_eba19bad2585c8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c47e-8fa8-77f1-8341-d3955dd40d71",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Michael Shuff <mjshuff23@gmail.com>"
+    }
+  }
+}
