@@ -173,7 +173,9 @@ function findExplicitCardNumberMentions(value: string): CardNumberMention[] {
       next++;
     const number = tokens[next];
     if (!number) continue;
-    const gap = value.slice(token.end, number.start).replace(/[\s:#-]/g, "");
+    const gap = value
+      .slice(token.end, number.start)
+      .replace(/[\s:#‐‑‒–—−-]/g, "");
     if (gap && !/^(?:number|no)\.?$/i.test(gap)) continue;
     const cardNumber = normalizeCardNumberToken(number.text);
     if (cardNumber)

@@ -56,7 +56,7 @@ function printedSeasons(text: string): string[] {
   const seasons: string[] = [];
   // Look ahead so a number immediately before the season cannot consume it.
   const matches = text.matchAll(
-    /\b(?=(((?:19|20)?\d{2})(\s*[-/‐‑‒–—−]\s*|\s+)((?:19|20)?\d{2}))\b(?!\s*[-/‐‑‒–—−]\s*\d{1,2}\b))/g,
+    /\b(?=(((?:19|20)?\d{2})(\s*[-/‐‑‒–—−]\s*|\s+)((?:19|20)?\d{2}))\b(?!\s*[-/‐‑‒–—−]\s*(?:\d{1,2}|(?:19|20)\d{2})\b))/g,
   );
   for (const match of matches) {
     const [, printed, first, separator, last] = match;
@@ -88,6 +88,10 @@ function printedSeasons(text: string): string[] {
       seasons.push(year + "-" + last.slice(-2));
   }
   return unique(seasons);
+}
+
+export function isSurnameParticle(word: string) {
+  return /^(?:van|von|de|di|da|du|del|la|le|st|al)$/i.test(word);
 }
 
 export function matchesCopyright(season: string, year?: number) {

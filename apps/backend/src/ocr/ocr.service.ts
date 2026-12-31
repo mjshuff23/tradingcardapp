@@ -90,6 +90,7 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
         front.layout,
         back?.layout,
         frontText,
+        backText,
       );
 
       if (combined.length > 0) {

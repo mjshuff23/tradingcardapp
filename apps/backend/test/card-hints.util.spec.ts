@@ -96,3 +96,8 @@ it.each(["#132 - 1992-93 Hoops", "#23 – 1992-93 Hoops", "1992-93 - 132 Hoops"]
     expect(parseStructuredCardHints(value).seasons).toEqual(["1992-93"]);
   },
 );
+
+it("does not extract a season from a slash date ending in a full year", () => {
+  expect(parseStructuredCardHints("Topps 01/02/2024").seasons).toEqual([]);
+  expect(parseStructuredCardHints("Topps 01-02").seasons).toEqual(["2001-02"]);
+});

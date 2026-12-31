@@ -397,6 +397,10 @@ it.each([
 
 it.each([
   ["1992-93 Basketball", [1992, 1993]],
+  ["1992-93", [1992, 1993]],
+  ["1992-93 All-Star Team", []],
+  ["Named MVP in 1992-93", []],
+  ["Topps 1992-93 All-Star Team", []],
   ["Hoops 1992", [1992]],
   ["BORN: July 22, 1962", []],
   ["1991-92 GP 76", []],
@@ -436,3 +440,44 @@ it.each([
     expect(discoveryQuery(result.text, result.hints)).toContain("spx 1996-97");
   },
 );
+
+it("retains a surname particle on a stacked name", async () => {
+  const result = await readBack([
+    ["GUARD", 174, 352, 148, 30],
+    ["NICK", 192, 405, 111, 22],
+    ["VAN", 180, 433, 121, 25],
+    ["EXEL", 195, 461, 104, 22],
+  ]);
+  expect(result.hints.player).toBe("Nick Van Exel");
+});
+it("reads a front season split into separate words even with a second-year back copyright", async () => {
+  const result = await readBack(
+    [...portrait, ["©1993", 50, 742, 105, 20]],
+    undefined,
+    [
+      [
+        ["1992", 120, 75, 86, 20],
+        ["–", 214, 75, 12, 20],
+        ["93", 234, 75, 42, 20],
+      ],
+    ],
+  );
+  expect(discoveryQuery(result.text, result.hints)).toContain("1992-93");
+});
+
+it("keeps a clear product date in unpositioned back text when only the front has coordinates", () => {
+  const front = layoutHints(
+    "1\t1\t0\t0\t0\t0\t0\t0\t1200\t852\t-1\t\n5\t1\t1\t1\t1\t1\t90\t61\t55\t33\t97\tGUARD",
+    "front",
+  );
+  const text = "1992-93 Hoops";
+  expect(
+    mergeLayoutHints(
+      parseStructuredCardHints("GUARD", text),
+      front,
+      undefined,
+      "GUARD",
+      text,
+    ).seasons,
+  ).toEqual(["1992-93"]);
+});

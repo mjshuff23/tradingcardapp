@@ -451,6 +451,82 @@ describe("review with spatial hints", () => {
     );
     expect(result[0].diagnostics.ranking.numberBonus).toBe(0);
   });
+
+  it("does not confirm a product search on the strength of an unbranded number match", () => {
+    const [hit] = manualResults(
+      "Michael Jordan #23 SPx",
+      "1996 Michael Jordan #23",
+    );
+    expect(hit.diagnostics.ranking.numberBonus).toBe(0);
+    expect(hit.score).toBeLessThan(0.75);
+  });
+  it("keeps a spatial lookup locked to the printed player even for mixed page titles", () => {
+    const input = {
+      text: flat,
+      backText: flat,
+      hints: spatial,
+      lookup: {
+        corpus: "",
+        hints: [
+          {
+            source: "web_lookup" as const,
+            provider: "google_vision",
+            score: 0.6,
+            title: "1992-93 Hoops Alvin Robertson #132 - Michael Jordan",
+            url: "https://example.org/card",
+          },
+          {
+            source: "web_lookup" as const,
+            provider: "google_vision",
+            score: 0.6,
+            title: "1992-93 Hoops Michael Jordan #132",
+            url: "https://example.org/other",
+          },
+        ],
+      },
+    };
+    expect(
+      fixture()["rankCandidates"](input, [], { webOnly: true }),
+    ).toMatchObject([{ player: "Alvin Robertson", cardNumber: "132" }]);
+  });
+
+  it.each([
+    "Mystique Michael Jordan #23",
+    "Unlisted Collection Michael Jordan #23",
+  ])("uses the player corroborated by the title for %s", (query) => {
+    expect(
+      manualResults(query, "1996 Upper Deck Michael Jordan #23"),
+    ).toMatchObject([{ player: "Michael Jordan" }]);
+    expect(
+      cardResultTitle("1996 Basketball Checklist", "#23 Michael Jordan", query),
+    ).toContain("#23 Michael Jordan");
+  });
+  it.each([
+    "1996 Upper Deck Kobe Bryant #23",
+    "1996 Upper Deck Mystique Michael Jordan #23",
+  ])(
+    "withholds automatic selection for ambiguous player evidence in %s",
+    (title) => {
+      const [hit] = manualResults(
+        "Mystique Michael Jordan #23 1996 Upper Deck",
+        title,
+      );
+      // The review page can select on set alone when OCR missed the number.
+      expect(hit.diagnostics.ranking).toMatchObject({
+        numberBonus: 0,
+        setBonus: 0,
+      });
+      expect(hit.score).toBeLessThan(0.75);
+    },
+  );
+  it("keeps a corroborated compound surname intact", () => {
+    expect(
+      manualResults("Nick Van Exel #9", "1996 Hoops Nick Van Exel #9"),
+    ).toMatchObject([{ player: "Nick Van Exel" }]);
+    expect(
+      manualResults("Nick Van Exel #9", "1996 Hoops Other Van Exel #9"),
+    ).toEqual([]);
+  });
   function manualResults(query: string, title: string) {
     const text = query.replace(/"(\d+)"/g, "#$1");
     return fixture()["rankCandidates"](

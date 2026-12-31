@@ -17,6 +17,7 @@ import {
 } from "../lookup/discovery";
 import { DiscoverScanDto } from "./dto/discover-scan.dto";
 import {
+  isSurnameParticle,
   parseStructuredCardHints,
   StructuredCardHints,
 } from "../common/card-hints.util";
@@ -68,10 +69,14 @@ function matchesSpatialPlayer(
   const name = normalizeText(player);
   if (name === spatial) return true;
   if (!numbered) return false;
-  const [first, , ...rest] = name.split(" ");
+  const [first, middle, ...rest] = name.split(" ");
   // Remove just one middle token. Require the full surname and any
   // generational suffix to remain identical.
-  return rest.length > 0 && [first, ...rest].join(" ") === spatial;
+  return (
+    rest.length > 0 &&
+    !isSurnameParticle(middle) &&
+    [first, ...rest].join(" ") === spatial
+  );
 }
 
 function catalogId(diagnostics: Prisma.JsonValue) {
@@ -1003,7 +1008,12 @@ export class ScanService {
       lookupHints.map((hint) => hint.title).join(" "),
     );
     const lockedPlayer = options.searchQuery
-      ? normalizeText(searchPlayer(options.searchQuery)) || null
+      ? normalizeText(
+          searchPlayer(
+            options.searchQuery,
+            lookupHints.map((h) => h.title),
+          ),
+        ) || null
       : normalizeText(ocr.hints.player ?? playerFromText(ocrText)) ||
         this.detectLockedPlayer(
           `${ocrText} ${backText} ${lookupCorpus}`,
@@ -1134,21 +1144,24 @@ export class ScanService {
               spatialLock && !!reference.cardNumber,
             )
           : 0;
-        const setBonus = this.computeSetBonus(reference, ocrText, backText, [
-          ...ocr.hints.brands,
-          ...ocr.hints.subsets,
-        ]);
-        // Card numbers repeat across products. A publisher-only hit can be
-        // useful for review, but must not trigger automatic selection when
-        // none of the requested product clues agree.
-        const differentProduct =
+        // Both bonuses can trigger a suggestion in the UI. Keep a numbered
+        // search with an uncertain player available for manual review only.
+        const ambiguousPlayer =
+          options.searchQuery && numbers.length > 0 && !lockedPlayer;
+        const setBonus = ambiguousPlayer
+          ? 0
+          : this.computeSetBonus(reference, ocrText, backText, [
+              ...ocr.hints.brands,
+              ...ocr.hints.subsets,
+            ]);
+        const unconfirmedProduct =
           options.searchQuery &&
           (ocr.hints.brands.length > 0 || ocr.hints.subsets.length > 0) &&
-          reference.brand &&
           setBonus === 0;
-        const numberBonus = differentProduct
-          ? 0
-          : this.computeNumberBonus(reference, numbers);
+        const numberBonus =
+          ambiguousPlayer || unconfirmedProduct
+            ? 0
+            : this.computeNumberBonus(reference, numbers);
         const lookupBonus =
           structuredReference && lookupHints.length > 0
             ? this.computeLookupBonus(searchable, lookupCorpus)

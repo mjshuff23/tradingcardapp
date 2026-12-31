@@ -1,4 +1,5 @@
 import {
+  isSurnameParticle,
   matchesCopyright,
   parseStructuredCardHints,
   StructuredCardHints,
@@ -122,8 +123,12 @@ function stackedPlayer(groups: Word[][]) {
       prev = word;
     }
     if (stack.length === 2 || stack.length === 3) {
+      const parts =
+        stack.length === 3 && !isSurnameParticle(stack[1])
+          ? [stack[0], stack[2]]
+          : stack;
       names.add(
-        [stack[0], stack[stack.length - 1]]
+        parts
           .join(" ")
           .toLowerCase()
           .replace(/\b[a-z]/g, (c) => c.toUpperCase()) + suffix,
@@ -215,9 +220,10 @@ export function layoutHints(tsv: string, side: "front" | "back") {
       labels.push(parsed);
     else if (
       side === "front" &&
-      group.length === 1 &&
-      first.confidence >= 80 &&
-      /^(?:19|20)\d{2}(?:[-/‐‑‒–—−](?:\d{2}|\d{4}))?$/.test(line) &&
+      group.every((word) => word.confidence >= 80) &&
+      /^(?:19|20)\d{2}(?:[-/‐‑‒–—−](?:\d{2}|\d{4}))?$/.test(
+        line.replace(/\s/g, ""),
+      ) &&
       (line.length === 4 || parsed.seasons.length)
     )
       frontDates.push(parsed);
@@ -247,11 +253,11 @@ export function combineLayouts(
   };
 }
 
-// A clean product date can survive in front text even when only the
-// back produced word boxes. Never use undifferentiated two-sided text.
-function unambiguousFrontDate(text: string, hints: StructuredCardHints) {
+// A clean product date can survive even when only one side produced
+// word boxes. Never infer a single release from mixed two-sided text.
+function unambiguousReleaseDate(text: string, hints: StructuredCardHints) {
   if (
-    /\b(?:born|birth|dob|drafted|record|pts|reb|ast|avg|gp|fg|totals|stats)\b/i.test(
+    /\b(?:born|birth|dob|drafted|record|pts|reb|ast|avg|gp|fg|totals|stats|all[- ]star|mvp|award|named)\b/i.test(
       text,
     )
   )
@@ -259,6 +265,10 @@ function unambiguousFrontDate(text: string, hints: StructuredCardHints) {
   if (hints.seasons.length) {
     return (
       hints.seasons.length === 1 &&
+      (hasProduct(hints) ||
+        /^(?:19|20)\d\d\s*[-/‐‑‒–—−]\s*(?:(?:19|20)?\d\d)(?:\s+(?:basketball|baseball|football|hockey|soccer))?$/i.test(
+          text.trim(),
+        )) &&
       hints.years.every((year) => matchesCopyright(hints.seasons[0], year))
     );
   }
@@ -273,16 +283,21 @@ export function mergeLayoutHints(
   front?: ReturnType<typeof layoutHints>,
   back?: ReturnType<typeof layoutHints>,
   frontText = "",
+  backText = "",
 ): StructuredCardHints {
   if (!front && !back) return raw;
   const labels = [...(front?.labels ?? []), ...(back?.labels ?? [])];
   const frontHints = parseStructuredCardHints(frontText);
-  if (
-    !labels.length &&
-    !raw.copyrightYear &&
-    unambiguousFrontDate(frontText, frontHints)
-  )
-    labels.push(frontHints);
+  if (!labels.length && !raw.copyrightYear) {
+    if (unambiguousReleaseDate(frontText, frontHints)) {
+      labels.push(frontHints);
+    } else if (!back && backText) {
+      // If there are back coordinates, their column boundaries take priority.
+      const backHints = parseStructuredCardHints(backText);
+      if (hasProduct(backHints) && unambiguousReleaseDate(backText, backHints))
+        labels.push(backHints);
+    }
+  }
   const copyrightYear =
     labels.find((h) => h.copyrightYear)?.copyrightYear ?? raw.copyrightYear;
   // A low-confidence hash in the full read can otherwise override an

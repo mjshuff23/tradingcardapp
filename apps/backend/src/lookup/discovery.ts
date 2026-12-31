@@ -1,5 +1,6 @@
 import { extractExplicitCardNumbers } from "../common/catalog-normalization.util";
 import {
+  isSurnameParticle,
   matchesCopyright,
   parseStructuredCardHints,
   StructuredCardHints,
@@ -39,7 +40,7 @@ export function discoveryQuery(
 
 // Only the structured "player #number" or 'player "number"' form gives
 // an explicit player. Product-first and free-form queries remain editable.
-export function searchPlayer(query: string) {
+export function searchPlayer(query: string, evidence: string[] = []) {
   const marker = query.search(/[#"]/);
   if (marker < 1 || !/^[#"]\s*[a-z0-9-]*\d/i.test(query.slice(marker))) return;
   const words = query.slice(0, marker).trim().split(/\s+/);
@@ -54,6 +55,28 @@ export function searchPlayer(query: string) {
     words.some((word) => !/^[\p{L}][\p{L}'.’-]*$/u.test(word))
   )
     return;
+  // A listing that just repeats an ambiguous multi-word prefix does not
+  // distinguish product from player. Look for a separate occurrence of
+  // the shorter name. Keep surname particles and suffixes intact.
+  if (
+    words.length > 2 &&
+    !isSurnameParticle(words[1]) &&
+    !/^(?:jr|sr|ii|iii|iv|v)\.?$/i.test(words[words.length - 1])
+  ) {
+    const titles = evidence.map((text) => " " + normalizeText(text) + " ");
+    while (words.length > 2) {
+      const longer = " " + normalizeText(words.join(" ")) + " ";
+      words.shift();
+      const phrase = " " + normalizeText(words.join(" ")) + " ";
+      if (
+        titles.some(
+          (title) => title.includes(phrase) && !title.includes(longer),
+        )
+      )
+        break;
+      if (words.length === 2 || isSurnameParticle(words[1])) return;
+    }
+  }
   const name = words.join(" ");
   const { brands, subsets } = parseStructuredCardHints(name);
   if (
@@ -73,7 +96,7 @@ export function cardResultTitle(title: string, content: string, query: string) {
   const number =
     extractExplicitCardNumbers(query)[0] ?? query.match(/"(\d{1,6})"/)?.[1];
   if (!number) return title;
-  const name = searchPlayer(query);
+  const name = searchPlayer(query, [title, content]);
   if (!name) return title;
   const wanted = normalizeText(number + " " + name);
   const hasNumber = extractExplicitCardNumbers(title).length > 0;
