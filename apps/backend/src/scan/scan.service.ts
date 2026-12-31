@@ -14,6 +14,7 @@ import {
   discoveryQuery,
   playerFromText,
   searchPlayer,
+  searchText,
 } from "../lookup/discovery";
 import { DiscoverScanDto } from "./dto/discover-scan.dto";
 import {
@@ -305,7 +306,7 @@ export class ScanService {
         providers: this.lookupService.discoveryProviders(),
         query: discoveryQuery(text, hints, player),
         cardNumbers: hints.cardNumbers,
-        copyrightYear: hints.copyrightYear,
+        copyrightYear: hints.frontSeason ? undefined : hints.copyrightYear,
       },
       frontImageUrl: scanJob.thumbnailImageKey
         ? `/api/v1/scans/${scanId}/image/front`
@@ -348,9 +349,7 @@ export class ScanService {
     // Text search is editable. Never force a misread OCR name or number
     // onto the collector's explicit query. Image search keeps the scan evidence.
     const manual = dto.provider === "tavily" && query.length > 0;
-    const text = manual
-      ? query.replace(/"(\d{1,6})"/g, "#$1")
-      : (job.ocrText ?? "");
+    const text = manual ? searchText(query) : (job.ocrText ?? "");
     const ocr = this.parseScanJobDiagnostics(job.diagnostics)?.ocr;
     const parsed = manual
       ? parseStructuredCardHints(text)
@@ -1066,9 +1065,14 @@ export class ScanService {
           set: null,
           setName: null,
           legacySetText: null,
-          brand: null,
+          brand:
+            spatialLock &&
+            ocr.hints.brands.length === 1 &&
+            (ocr.hints.copyrightYear || ocr.hints.frontSeason)
+              ? this.titleCase(ocr.hints.brands[0])
+              : null,
           year: null,
-          season: null,
+          season: ocr.hints.frontSeason ?? null,
           variant: null,
           sport: null,
           source: "ocr_fallback",
@@ -1131,7 +1135,7 @@ export class ScanService {
         const yearBonus = this.computeYearBonus(
           reference.year,
           ocr.hints.years,
-          ocr.hints.copyrightYear,
+          ocr.hints.frontSeason ? undefined : ocr.hints.copyrightYear,
         );
         const structuredReference = this.countReferenceSignals(reference) >= 2;
         const playerBonus = structuredReference

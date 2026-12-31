@@ -3,6 +3,7 @@ import { normalizeText } from "./normalize.util";
 
 export type StructuredCardHints = {
   player?: string;
+  frontSeason?: string;
   years: number[];
   copyrightYear?: number;
   seasons: string[];
@@ -56,10 +57,17 @@ function printedSeasons(text: string): string[] {
   const seasons: string[] = [];
   // Look ahead so a number immediately before the season cannot consume it.
   const matches = text.matchAll(
-    /\b(?=(((?:19|20)?\d{2})(\s*[-/‐‑‒–—−]\s*|\s+)((?:19|20)?\d{2}))\b(?!\s*[-/‐‑‒–—−]\s*(?:\d{1,2}|(?:19|20)\d{2})\b))/g,
+    /\b(?=(((?:19|20)?\d{2})(\s*[-/‐‑‒–—−]\s*|\s+)((?:19|20)?\d{2}))\b)/g,
   );
   for (const match of matches) {
     const [, printed, first, separator, last] = match;
+    // A dash set off by spaces can separate a season and a short card
+    // number. A slash, an attached dash or a full year can finish a date.
+    const end = match.index + printed.length;
+    const tail = text
+      .slice(end)
+      .match(/^(\s*)([-/‐‑‒–—−])\s*(\d{1,2}|(?:19|20)\d{2})\b/);
+    if (tail && (!tail[1] || tail[2] === "/" || tail[3].length === 4)) continue;
     // A leading card number may be separated from a season by a dash.
     // Only a short start can be the tail of a calendar date like 12/13/14.
     if (
@@ -71,7 +79,6 @@ function printedSeasons(text: string): string[] {
     )
       continue;
     if (first.length === 2 || !separator.trim()) {
-      const end = match.index + printed.length;
       const before = text
         .slice(Math.max(0, match.index - 25), match.index)
         .trimEnd();
@@ -91,7 +98,7 @@ function printedSeasons(text: string): string[] {
 }
 
 export function isSurnameParticle(word: string) {
-  return /^(?:van|von|de|di|da|du|del|la|le|st|al)$/i.test(word);
+  return /^(?:van|von|de|di|da|du|del|la|le|st\.?|al)$/i.test(word);
 }
 
 export function matchesCopyright(season: string, year?: number) {

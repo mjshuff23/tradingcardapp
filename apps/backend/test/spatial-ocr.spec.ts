@@ -33,6 +33,7 @@ async function readBack(
   frontPasses: Word[][] = [],
   weakBackPasses = 0,
   extraBack?: Word[],
+  rotated?: Word[],
 ) {
   const img = await sharp({
     create: { width: 400, height: 284, channels: 3, background: "white" },
@@ -54,6 +55,15 @@ async function readBack(
   const worker = {
     recognize: async (image: Buffer, options: Tesseract.WorkerParams) => {
       const { width, height } = await sharp(image).metadata();
+      if (rotated && width === 2000) {
+        return {
+          data: {
+            text: rotated.map((w) => w[0]).join(" "),
+            tsv: makeTsv(rotated),
+            confidence: 91,
+          },
+        };
+      }
       const isBack = width > height;
       if (isBack && backPass++ === 0) {
         expect(options.tessedit_pageseg_mode).toBe(Tesseract.PSM.SPARSE_TEXT);
@@ -480,4 +490,162 @@ it("keeps a clear product date in unpositioned back text when only the front has
       text,
     ).seasons,
   ).toEqual(["1992-93"]);
+});
+
+const namePlate: Word[] = [
+  ["DANNY", 350, 668, 105, 27, 95],
+  ["MANNING", 472, 667, 155, 28, 97],
+  ["FORWARD", 369, 716, 230, 22, 96],
+];
+it("uses a clear front name plate and isolated prefixed corner for a draft", async () => {
+  const result = await readBack([["P20", 98, 70, 84, 47, 97]], undefined, [
+    namePlate,
+  ]);
+  expect(result.hints).toMatchObject({
+    player: "Danny Manning",
+    cardNumbers: ["P20"],
+  });
+  expect(discoveryQuery(result.text, result.hints)).toBe('Danny Manning "P20"');
+});
+it.each([
+  ["P20", 50, 90],
+  ["P20", 95, 560],
+  ["1993", 98, 96],
+  ["PTS", 95, 90],
+] as const)(
+  "rejects %s at confidence %i or outside the corner (%i)",
+  async (token, confidence, x) => {
+    const result = await readBack([[token, x, 70, 84, 38, confidence]]);
+    expect(result.hints.cardNumbers).toEqual([]);
+  },
+);
+it("does not treat a team above a position as a name", async () => {
+  const result = await readBack([["P20", 98, 70, 84, 47, 97]], undefined, [
+    [
+      ["BOSTON", 350, 668, 105, 27],
+      ["CELTICS", 472, 667, 155, 28],
+      namePlate[2],
+    ],
+  ]);
+  expect(result.hints.player).toBeUndefined();
+});
+it.each([
+  ["1993", 1993],
+  ["1983", undefined],
+] as const)(
+  "uses sideways publisher evidence and only repeated, consistent copyright dates (%s)",
+  async (second, expected) => {
+    const column: Word[] = Array.from({ length: 10 }, (_, i) => [
+      "abc",
+      520,
+      100 + 60 * i,
+      15,
+      52,
+      58,
+    ]);
+    const result = await readBack(
+      [["P20", 98, 70, 84, 47, 97]],
+      column,
+      [namePlate],
+      0,
+      undefined,
+      [
+        ["BORN", 60, 310, 60, 18],
+        ["1966", 132, 310, 60, 18],
+        ["©", 230, 520, 18, 20],
+        ["1993", 255, 520, 60, 20],
+        ["Upper", 325, 520, 75, 20],
+        ["Deck", 408, 520, 60, 20],
+        ["©", 480, 520, 18, 20],
+        [second, 506, 520, 60, 20],
+        ["#42", 42, 740, 44, 18],
+      ],
+    );
+    expect(result.hints.brands).toEqual(["upper deck"]);
+    expect(result.hints.copyrightYear).toBe(expected);
+    expect(result.hints.years).toEqual(expected ? [expected] : []);
+    expect(result.hints.seasons).toEqual([]);
+    expect(result.hints.cardNumbers).toEqual(["P20"]);
+  },
+);
+
+it.each([
+  ["92", "93", 96, 180, ["1992-93"]],
+  ["99", "00", 96, 180, ["1999-00"]],
+  ["92", "94", 96, 180, []],
+  ["92", "93", 14, 180, []],
+  ["92", "93", 96, 600, []],
+] as const)(
+  "associates vertically split season %s / %s with a front logo only with aligned trustworthy digits (%i, %i)",
+  async (start, end, confidence, x, expected) => {
+    const result = await readBack([["P20", 90, 68, 48, 23]], undefined, [
+      [
+        [start, 180, 50, 24, 16, confidence],
+        ["UPPER", 145, 73, 96, 19],
+        ["DECK", 146, 97, 92, 18],
+        [end, x, 122, 24, 16],
+      ],
+    ]);
+    expect(result.hints.seasons).toEqual(expected);
+    expect(result.hints.brands).toContain("upper deck");
+  },
+);
+it("prioritizes the printed front season when the copyright disagrees", async () => {
+  const result = await readBack([["©1990", 190, 656, 105, 22]], undefined, [
+    [
+      ["1992-93", 125, 63, 112, 23],
+      ["Upper", 250, 63, 66, 23],
+      ["Deck", 329, 63, 55, 23],
+    ],
+  ]);
+  expect(result.hints.copyrightYear).toBe(1990);
+  expect(discoveryQuery(result.text, result.hints)).toContain(
+    "Upper Deck 1992-93",
+  );
+});
+
+it("excludes the stats row across a wide column gap", async () => {
+  const r = await readBack([
+    ...portrait,
+    ["1992–93", 654, 699, 95, 20],
+    ["GP", 850, 699, 30, 20],
+    ["82", 890, 699, 32, 20],
+    ["Hoops", 660, 724, 82, 20],
+  ]);
+  expect(r.hints.seasons).toEqual([]);
+});
+it("reconciles a hash confirmed in another retained pass", async () => {
+  const svc = new OcrService(new ConfigService({ OCR_PROVIDER: "tesseract" }));
+  jest.spyOn(svc as any, "getWorker").mockResolvedValue({});
+  jest
+    .spyOn(svc as any, "createImageVariants")
+    .mockResolvedValue([{ name: "normalized" }]);
+  jest.spyOn(svc as any, "createRegionBuffers").mockResolvedValue([]);
+  const image = await sharp({
+    create: { width: 60, height: 100, channels: 3, background: "white" },
+  })
+    .png()
+    .toBuffer();
+  const tsv = (n: string, c: number) =>
+    "1\t1\t0\t0\t0\t0\t0\t0\t1200\t852\t-1\t\n5\t1\t1\t1\t1\t1\t90\t61\t55\t33\t" +
+    c +
+    "\t" +
+    n +
+    "\n5\t1\t1\t1\t1\t1\t550\t710\t70\t29\t91\tcard";
+  const run = jest.spyOn(svc as any, "runAttempt");
+  for (const [n, c, quality] of [
+    ["36", 97, 0.6],
+    ["#2", 11, 0.85],
+    ["#2", 97, 0.807],
+  ] as const)
+    run.mockResolvedValueOnce({
+      text: "body " + c + " " + n,
+      quality,
+      layout: layoutHints(tsv(n, c), "back"),
+    });
+  const r = await svc["extractTextFromSingleImage"](image, "back");
+  expect(
+    mergeLayoutHints(parseStructuredCardHints(r.text), undefined, r.layout)
+      .cardNumbers,
+  ).toEqual(["2"]);
 });

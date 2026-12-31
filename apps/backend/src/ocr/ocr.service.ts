@@ -78,6 +78,20 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
           : Promise.resolve(undefined),
       ]);
 
+      // Keep the upright identifier. A sideways legal line needs its own
+      // read, and only corroborated publisher information may cross over.
+      if (
+        input.backBuffer &&
+        back?.layout?.sideways &&
+        !back.layout.labels.length &&
+        !parseStructuredCardHints(back.text).copyrightYear
+      ) {
+        const label = await this.readSidewaysLabel(input.backBuffer).catch(
+          () => undefined,
+        );
+        if (label) back.layout.labels.push(label);
+      }
+
       const frontText = front.text;
       const backText = back?.text ?? "";
       const combined = [frontText, backText]
@@ -316,12 +330,53 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
       );
     }
 
-    return withIdentifiers(
+    const retained = sorted.filter((a) => topTexts.includes(a.text));
+    const result = withIdentifiers(
       merged || best.text,
-      sorted.find(
-        (attempt) => attempt.layout && topTexts.includes(attempt.text),
-      ),
+      retained.find((a) => a.layout),
     );
+    if (result.layout) {
+      const confirmed = new Set(
+        retained.flatMap((a) => a.layout?.confirmedNumbers ?? []),
+      );
+      result.layout.uncertainNumbers = (
+        result.layout.uncertainNumbers ?? []
+      ).filter((n) => !confirmed.has(n));
+      result.layout.sideways = retained.some((a) => a.layout?.sideways);
+    }
+    return result;
+  }
+
+  private async readSidewaysLabel(file: Buffer) {
+    const worker = await this.getWorker();
+    for (const angle of [90, 270]) {
+      const image = await sharp(file)
+        .autoOrient()
+        .rotate(angle)
+        .resize({ width: 2000, height: 3000, fit: "inside" })
+        .grayscale()
+        .normalize()
+        .sharpen()
+        .png()
+        .toBuffer();
+      const read = await this.runAttempt(
+        worker,
+        image,
+        "back:rotated:" + angle,
+        Tesseract.PSM.AUTO,
+      );
+      if (!read) continue;
+      const years = Array.from(
+        read.text.matchAll(/(?:©|copyright|\(c\))\s*((?:19|20)\d\d)\b/gi),
+        (m) => m[1],
+      );
+      const brands = parseStructuredCardHints(read.text).brands;
+      if (!years.length || brands.length !== 1) continue;
+      // Never import the biography, card numbers, or a disputed date from this pass.
+      const copyright =
+        years.length >= 2 && new Set(years).size === 1 ? " ©" + years[0] : "";
+      return parseStructuredCardHints(brands[0] + copyright);
+    }
   }
 
   // A clean paragraph can score well even when its heading is missing.

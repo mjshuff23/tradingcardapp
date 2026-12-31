@@ -101,3 +101,11 @@ it("does not extract a season from a slash date ending in a full year", () => {
   expect(parseStructuredCardHints("Topps 01/02/2024").seasons).toEqual([]);
   expect(parseStructuredCardHints("Topps 01-02").seasons).toEqual(["2001-02"]);
 });
+
+it("distinguishes a separated short card number from a calendar day", () => {
+  expect(parseStructuredCardHints("1992-93 - 23 Hoops").seasons).toEqual([
+    "1992-93",
+  ]);
+  expect(parseStructuredCardHints("Topps 01-02-2024").seasons).toEqual([]);
+  expect(parseStructuredCardHints("Topps 2012-13-14").seasons).toEqual([]);
+});

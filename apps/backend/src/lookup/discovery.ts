@@ -24,9 +24,9 @@ export function discoveryQuery(
   player?: string,
 ) {
   const number = hints.cardNumbers[0];
-  const season = hints.seasons.find((s) =>
-    matchesCopyright(s, hints.copyrightYear),
-  );
+  const season =
+    hints.frontSeason ??
+    hints.seasons.find((s) => matchesCopyright(s, hints.copyrightYear));
   return [
     hints.player ?? playerFromText(text) ?? player,
     number && '"' + number + '"',
@@ -38,12 +38,28 @@ export function discoveryQuery(
     .join(" ");
 }
 
-// Only the structured "player #number" or 'player "number"' form gives
-// an explicit player. Product-first and free-form queries remain editable.
+// Convert the exact quoted ID emitted by discoveryQuery into the same
+// token used by the catalog parser. Do not parse arbitrary quoted words.
+export function searchText(query: string) {
+  return query.replace(/"((?:[a-z]{1,5}-|[a-z]?)\d{1,6}[a-z]?)"/gi, "#$1");
+}
+
 export function searchPlayer(query: string, evidence: string[] = []) {
   const marker = query.search(/[#"]/);
-  if (marker < 1 || !/^[#"]\s*[a-z0-9-]*\d/i.test(query.slice(marker))) return;
-  const words = query.slice(0, marker).trim().split(/\s+/);
+  const plain = marker < 0;
+  if (
+    !plain &&
+    (marker < 1 || !/^[#"]\s*[a-z0-9-]*\d/i.test(query.slice(marker)))
+  )
+    return;
+  const words = (plain ? query : query.slice(0, marker)).trim().split(/\s+/);
+  const titles = evidence.map((text) => " " + normalizeText(text) + " ");
+  if (
+    plain &&
+    (words.length !== 2 ||
+      !titles.some((t) => t.includes(" " + normalizeText(query) + " ")))
+  )
+    return;
   // Ignore common listing terms at the edges without swallowing an unknown
   // product or assigning the entire free-text query to the player field.
   const descriptor = /^(?:select|rookie|rc|auto|autograph|jersey|patch)$/i;
@@ -63,18 +79,24 @@ export function searchPlayer(query: string, evidence: string[] = []) {
     !isSurnameParticle(words[1]) &&
     !/^(?:jr|sr|ii|iii|iv|v)\.?$/i.test(words[words.length - 1])
   ) {
-    const titles = evidence.map((text) => " " + normalizeText(text) + " ");
-    while (words.length > 2) {
-      const longer = " " + normalizeText(words.join(" ")) + " ";
-      words.shift();
-      const phrase = " " + normalizeText(words.join(" ")) + " ";
-      if (
-        titles.some(
-          (title) => title.includes(phrase) && !title.includes(longer),
+    const identifier = extractExplicitCardNumbers(searchText(query))[0];
+    const entry =
+      identifier &&
+      " " + normalizeText(identifier + " " + words.join(" ")) + " ";
+    // A numbered checklist gives a boundary for the entire printed name.
+    if (!entry || !titles.some((t) => t.includes(entry))) {
+      while (words.length > 2) {
+        const longer = " " + normalizeText(words.join(" ")) + " ";
+        words.shift();
+        const phrase = " " + normalizeText(words.join(" ")) + " ";
+        if (
+          titles.some(
+            (title) => title.includes(phrase) && !title.includes(longer),
+          )
         )
-      )
-        break;
-      if (words.length === 2 || isSurnameParticle(words[1])) return;
+          break;
+        if (words.length === 2 || isSurnameParticle(words[1])) return;
+      }
     }
   }
   const name = words.join(" ");
@@ -93,8 +115,7 @@ export function searchPlayer(query: string, evidence: string[] = []) {
 // A checklist title may name only the set. Use a short, literal checklist
 // entry when it actually contains the requested identifier and player.
 export function cardResultTitle(title: string, content: string, query: string) {
-  const number =
-    extractExplicitCardNumbers(query)[0] ?? query.match(/"(\d{1,6})"/)?.[1];
+  const number = extractExplicitCardNumbers(searchText(query))[0];
   if (!number) return title;
   const name = searchPlayer(query, [title, content]);
   if (!name) return title;

@@ -4,6 +4,7 @@ import {
   cardResultTitle,
   discoveryQuery,
   playerFromText,
+  searchText,
 } from "../src/lookup/discovery";
 import { parseStructuredCardHints } from "../src/common/card-hints.util";
 import { ValidationService } from "../src/validation/validation.service";
@@ -31,6 +32,15 @@ describe("Review discovery", () => {
     ).toBeUndefined();
   });
 
+  it("retains quoted insert IDs when matching a checklist", () => {
+    expect(
+      cardResultTitle(
+        "Upper Deck Checklist",
+        "#P20 Danny Manning",
+        'Danny Manning "P20" Upper Deck 1993',
+      ),
+    ).toBe("Upper Deck - #P20 Danny Manning");
+  });
   it("requires the actual player and number together in the source", () => {
     expect(
       cardResultTitle(
@@ -527,8 +537,93 @@ describe("review with spatial hints", () => {
       manualResults("Nick Van Exel #9", "1996 Hoops Other Van Exel #9"),
     ).toEqual([]);
   });
+  it("preserves a punctuated surname particle", () => {
+    expect(
+      manualResults("John St. John #12", "1996 Upper Deck John St. John #12")[0]
+        .diagnostics.ranking.numberBonus,
+    ).toBeGreaterThan(0);
+  });
+  it("verifies the entire name in a numbered checklist", () => {
+    expect(
+      cardResultTitle(
+        "1992 Hoops Basketball Checklist",
+        "#132 Alvin Lee Robertson",
+        'Alvin Lee Robertson "132"',
+      ),
+    ).toBe("1992 Hoops Basketball - #132 Alvin Lee Robertson");
+  });
+  it("retains the player for a corroborated name-only query", () => {
+    const text = "Michael Jordan";
+    const hints = ["Michael Jordan", "Kobe Bryant"].map((p, i) => ({
+      source: "web_lookup" as const,
+      provider: "tavily",
+      url: "https://example.org/" + i,
+      title: "1996 Upper Deck " + p + " #23",
+      score: 0.55,
+    }));
+    expect(
+      fixture()["rankCandidates"](
+        {
+          text,
+          backText: "",
+          hints: parseStructuredCardHints(text),
+          lookup: { corpus: "", hints },
+        },
+        [],
+        { webOnly: true, searchQuery: text },
+      ),
+    ).toMatchObject([{ player: "Michael Jordan" }]);
+  });
+  it("keeps confirmed publisher evidence on an unselected draft without turning a copyright into a season", () => {
+    const hints = {
+      ...parseStructuredCardHints("©1993 Upper Deck"),
+      player: "Danny Manning",
+      cardNumbers: ["P20"],
+    };
+    const job = {
+      text: "DANNY MANNING FORWARD",
+      backText: "",
+      hints,
+      lookup: { corpus: "", hints: [] },
+    };
+    const other = {
+      player: "Other Player",
+      name: "Other Player",
+      brand: "Upper Deck",
+      set: "SPx",
+      year: 1996,
+      cardNumber: "2",
+      source: "catalog_card",
+    };
+    const [draft] = fixture()["rankCandidates"](job, [other] as never);
+    expect(draft).toMatchObject({
+      player: "Danny Manning",
+      cardNumber: "P20",
+      source: "ocr_fallback",
+      brand: "Upper Deck",
+      year: null,
+      season: null,
+    });
+    expect(draft.diagnostics.ranking.numberBonus).toBe(0);
+    const [withSeason] = fixture()["rankCandidates"](
+      { ...job, hints: { ...hints, frontSeason: "1992-93" } },
+      [],
+    );
+    expect(withSeason.season).toBe("1992-93");
+  });
+  it("matches a quoted insert against the release season and rejects a different insert", () => {
+    const q = 'Danny Manning "P20" Upper Deck 1993';
+    expect(
+      manualResults(q, "1992-93 Upper Deck Danny Manning #P20"),
+    ).toMatchObject([
+      { cardNumber: "P20", player: "Danny Manning", season: "1992-93" },
+    ]);
+    expect(manualResults(q, "1992-93 Upper Deck Danny Manning #P21")).toEqual(
+      [],
+    );
+  });
   function manualResults(query: string, title: string) {
-    const text = query.replace(/"(\d+)"/g, "#$1");
+    const text = searchText(query);
     return fixture()["rankCandidates"](
       {
         text,

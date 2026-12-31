@@ -20,6 +20,8 @@ function page(tsv: string) {
   const words: Word[] = [];
   const uncertain = new Set<string>();
   const confirmed = new Set<string>();
+  let tallWords = 0;
+  let totalWords = 0;
   let width = 0;
   let height = 0;
   for (const line of tsv.split("\n")) {
@@ -31,6 +33,10 @@ function page(tsv: string) {
     }
     const text = row[11]?.trim();
     if (row[0] !== "5" || !text || !(w > 0 && h > 0)) continue;
+    if (text.length >= 3) {
+      totalWords++;
+      if (h > 1.6 * w) tallWords++;
+    }
     const number = text.match(/^#(\d{1,6})$/)?.[1];
     if (number) (confidence < 40 ? uncertain : confirmed).add(number);
     if (!(confidence >= 40)) continue;
@@ -48,6 +54,8 @@ function page(tsv: string) {
     words: words.sort((a, b) => a.y - b.y),
     width,
     height,
+    sideways: tallWords >= 6 && tallWords * 2 >= totalWords,
+    confirmedNumbers: [...confirmed],
     uncertainNumbers: [...uncertain].filter((n) => !confirmed.has(n)),
   };
 }
@@ -78,8 +86,6 @@ function segments(words: Word[]) {
   return groups;
 }
 
-// A third line can be a middle name followed by a surname, or a
-// surname followed by a suffix or basketball club. Only stop after two names.
 const trailingLabels = new Set(
   (
     "HAWKS CELTICS NETS HORNETS BULLS CAVALIERS MAVERICKS NUGGETS " +
@@ -88,6 +94,45 @@ const trailingLabels = new Set(
     "SUPERSONICS SONICS BULLETS"
   ).split(" "),
 );
+
+// A front plate is a name directly above a centered position, not a
+// free-form sequence of two capitalized words in the photo.
+function frontPlayer(groups: Word[][]) {
+  const names = new Set<string>();
+  for (const line of groups) {
+    if (
+      line.length !== 2 ||
+      !line.every(
+        (w) => w.confidence >= 85 && /^[A-Z][A-Z'-]{1,23}$/.test(w.text),
+      )
+    )
+      continue;
+    if (
+      trailingLabels.has(line[1].text) ||
+      hasProduct(parseStructuredCardHints(line.map((w) => w.text).join(" ")))
+    )
+      continue;
+    const [first, last] = line;
+    const center = (first.left + last.right) / 2;
+    if (
+      groups.some(
+        ([pos, other]) =>
+          !other &&
+          pos.confidence >= 80 &&
+          /^(?:guard|forward|center|pitcher|catcher|outfielder|infielder)$/i.test(
+            pos.text,
+          ) &&
+          pos.y > first.y &&
+          pos.y - first.y < first.height * 2.8 &&
+          Math.abs(pos.x - center) < first.height * 1.5,
+      )
+    )
+      names.add(
+        line.map((w) => w.text[0] + w.text.slice(1).toLowerCase()).join(" "),
+      );
+  }
+  return names.size === 1 ? [...names][0] : undefined;
+}
 
 function stackedPlayer(groups: Word[][]) {
   const names = new Set<string>();
@@ -140,6 +185,46 @@ function stackedPlayer(groups: Word[][]) {
 
 // A season can be typeset on its own line immediately above or below a logo.
 // Do not read across columns or attach the last row of a statistics table.
+function hasStatsOnRow(groups: Word[][], target: Word) {
+  return groups.some(
+    (group) =>
+      Math.abs(group[0].y - target.y) <= target.height * 0.55 &&
+      group.some((w) =>
+        /^(?:pts|reb|ast|avg|gp|fg|totals|blk|stl|ft)%?$/i.test(w.text),
+      ),
+  );
+}
+
+// Recognize the stacked publisher and optional two-part season on a front
+// badge. Never derive a season from one digit pair or a copyright alone.
+function frontBadges(groups: Word[][]) {
+  const single = groups
+    .filter((g) => g.length === 1 && g[0].confidence >= 75)
+    .map((g) => g[0]);
+  const labels: StructuredCardHints[] = [];
+  const digits = single.filter(
+    (w) => /^\d\d$/.test(w.text) && !hasStatsOnRow(groups, w),
+  );
+  for (const upper of single.filter((w) => /^upper$/i.test(w.text))) {
+    const aligned = (a: Word, b: Word) =>
+      b.y > a.y &&
+      b.y - a.y <= Math.max(a.height, b.height) * 1.9 &&
+      Math.abs(a.x - b.x) <= Math.max(a.height, b.height);
+    const decks = single.filter(
+      (w) => /^deck$/i.test(w.text) && aligned(upper, w),
+    );
+    if (decks.length !== 1) continue;
+    const top = digits.filter((w) => aligned(w, upper));
+    const bottom = digits.filter((w) => aligned(decks[0], w));
+    const season =
+      top.length === 1 && bottom.length === 1
+        ? top[0].text + "-" + bottom[0].text
+        : "";
+    labels.push(parseStructuredCardHints("Upper Deck " + season));
+  }
+  return labels;
+}
+
 function stackedSeason(groups: Word[][], product: Word[]) {
   const first = product[0];
   const right = product[product.length - 1].right;
@@ -147,7 +232,8 @@ function stackedSeason(groups: Word[][], product: Word[]) {
     if (
       other ||
       word.confidence < 70 ||
-      !/^(?:19|20)?\d{2}[-/‐‑‒–—−](?:19|20)?\d{2}$/.test(word.text)
+      !/^(?:19|20)?\d{2}[-/‐‑‒–—−](?:19|20)?\d{2}$/.test(word.text) ||
+      hasStatsOnRow(groups, word)
     )
       return false;
     const distance = Math.abs(word.y - first.y);
@@ -166,10 +252,12 @@ function hasProduct(hints: StructuredCardHints) {
 }
 
 export function layoutHints(tsv: string, side: "front" | "back") {
-  const { words, width, height, uncertainNumbers } = page(tsv);
+  const { words, width, height, uncertainNumbers, confirmedNumbers, sideways } =
+    page(tsv);
   if (!words.length || !width || !height) return undefined;
   const groups = segments(words);
-  const labels: StructuredCardHints[] = [];
+  const labels: StructuredCardHints[] =
+    side === "front" ? frontBadges(groups) : [];
   const frontDates: StructuredCardHints[] = [];
   const corners = new Set<string>();
   const headings: string[][] = [];
@@ -189,7 +277,7 @@ export function layoutHints(tsv: string, side: "front" | "back") {
       side === "back" &&
       group.length === 1 &&
       first.confidence >= 80 &&
-      /^\d{1,3}$/.test(first.text) &&
+      /^(?:\d{1,3}|[A-Z]\d{1,4})$/.test(first.text) &&
       first.y < height * 0.16 &&
       (first.x < width * 0.18 || first.x > width * 0.82) &&
       !words.some(
@@ -230,7 +318,9 @@ export function layoutHints(tsv: string, side: "front" | "back") {
   }
   return {
     heading: headings.length === 1 ? headings[0] : undefined,
-    player: side === "back" ? stackedPlayer(groups) : undefined,
+    player: side === "back" ? stackedPlayer(groups) : frontPlayer(groups),
+    sideways,
+    confirmedNumbers,
     number: corners.size === 1 ? [...corners][0] : undefined,
     uncertainNumbers,
     labels: !labels.length && frontDates.length === 1 ? frontDates : labels,
@@ -248,7 +338,11 @@ export function combineLayouts(
     heading: sparse.heading ?? full.heading,
     player: sparse.player ?? full.player,
     number: sparse.number ?? full.number,
-    uncertainNumbers: full.uncertainNumbers,
+    sideways: full.sideways || sparse.sideways,
+    confirmedNumbers: [...sparse.confirmedNumbers, ...full.confirmedNumbers],
+    uncertainNumbers: full.uncertainNumbers.filter(
+      (n) => !sparse.confirmedNumbers.includes(n),
+    ),
     labels: [...full.labels, ...sparse.labels],
   };
 }
@@ -309,10 +403,13 @@ export function mergeLayoutHints(
       !back.uncertainNumbers.includes(n),
   );
   const seasons = [...new Set(labels.flatMap((h) => h.seasons))];
+  const face = [...new Set(front?.labels.flatMap((h) => h.seasons))];
+  const frontSeason = face.length === 1 ? face[0] : undefined;
+  const player = back?.player ?? front?.player;
   const years = [...new Set(labels.flatMap((h) => h.years))];
   return {
     ...raw,
-    ...(back?.player ? { player: back.player } : {}),
+    ...(player ? { player } : {}),
     cardNumbers: numbers.length || !back?.number ? numbers : [back.number],
     brands: [...new Set([...labels.flatMap((h) => h.brands), ...raw.brands])],
     subsets: [
@@ -323,5 +420,15 @@ export function mergeLayoutHints(
     seasons: copyrightYear
       ? seasons.filter((s) => matchesCopyright(s, copyrightYear))
       : seasons,
+    ...(frontSeason
+      ? {
+          frontSeason,
+          seasons: [frontSeason],
+          years: [
+            Number(frontSeason.slice(0, 4)),
+            Number(frontSeason.slice(0, 4)) + 1,
+          ],
+        }
+      : {}),
   };
 }
