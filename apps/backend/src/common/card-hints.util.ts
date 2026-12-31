@@ -54,7 +54,7 @@ function printedSeasons(text: string): string[] {
   const seasons: string[] = [];
   // Look ahead so a number immediately before the season cannot consume it.
   const matches = text.matchAll(
-    /\b(?=(((?:19|20)?\d{2})(\s*[-/‐‑‒–—−]\s*|\s+)((?:19|20)?\d{2}))\b(?![-/]\d))/g,
+    /(?<!\d\s*[-/‐‑‒–—−]\s*)\b(?=(((?:19|20)?\d{2})(\s*[-/‐‑‒–—−]\s*|\s+)((?:19|20)?\d{2}))\b(?!\s*[-/‐‑‒–—−]\s*\d))/g,
   );
   for (const match of matches) {
     const [, printed, first, separator, last] = match;
@@ -77,6 +77,11 @@ function printedSeasons(text: string): string[] {
       seasons.push(year + "-" + last.slice(-2));
   }
   return unique(seasons);
+}
+
+export function matchesCopyright(season: string, year?: number) {
+  const start = Number(season.slice(0, 4));
+  return !year || year === start || year === start + 1;
 }
 
 export function parseStructuredCardHints(

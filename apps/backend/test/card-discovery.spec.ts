@@ -335,6 +335,133 @@ describe("review with spatial hints", () => {
       ]);
     },
   );
+
+  it("ranks a matching number and surname above a teammate in the biography", () => {
+    const text =
+      "Ratliff led Detroit in blocked shots and started fast breaks for Grant Hill. ©1996 Upper Deck SPx";
+    const refs = [
+      ["Grant Hill", "15"],
+      ["Theo Ratliff", "16"],
+    ].map(([player, cardNumber]) => ({
+      player,
+      name: player,
+      cardNumber,
+      year: 1996,
+      set: "SPx",
+      brand: "Upper Deck",
+      source: "catalog_card",
+    }));
+    const list = fixture()["rankCandidates"](
+      {
+        text,
+        backText: text,
+        hints: { ...parseStructuredCardHints(text), cardNumbers: ["16"] },
+        lookup: { corpus: "", hints: [] },
+      },
+      refs as never,
+    );
+    expect(list[0]).toMatchObject({ player: "Theo Ratliff", cardNumber: "16" });
+  });
+
+  it("allows a full middle name for a matching spatial first name, surname and number", () => {
+    const refs = [
+      "Alvin Cyrrale Robertson",
+      "Alvin Williams",
+      "Michael Robertson",
+    ].map((player) => ({
+      name: player,
+      player,
+      cardNumber: "132",
+      year: 1992,
+      brand: "Hoops",
+      set: "Hoops",
+      source: "catalog_card",
+    }));
+    const list = fixture()["rankCandidates"](
+      {
+        text: flat,
+        backText: flat,
+        hints: spatial,
+        lookup: { corpus: "", hints: [] },
+      },
+      refs as never,
+    );
+    expect(list).toMatchObject([
+      {
+        source: "catalog_card",
+        player: "Alvin Cyrrale Robertson",
+        cardNumber: "132",
+      },
+    ]);
+  });
+  function manualResults(query: string, title: string) {
+    const text = query.replace(/"(\d+)"/g, "#$1");
+    return fixture()["rankCandidates"](
+      {
+        text,
+        backText: "",
+        hints: parseStructuredCardHints(text),
+        lookup: {
+          corpus: "",
+          hints: [
+            {
+              source: "web_lookup",
+              provider: "tavily",
+              url: "https://example.org/card",
+              title,
+              score: 0.55,
+            },
+          ],
+        },
+      },
+      [],
+      { webOnly: true, searchQuery: query },
+    );
+  }
+  it.each([
+    "1992-93 Hoops Michael Jordan #132",
+    "1992-93 Hoops Alvin Robertsonson #132",
+    "1992-93 Hoops Basketball #15 Michael Jordan #132 Alvin Robertson",
+    "1991-92 Upper Deck Alvin Robertson #132",
+    "1990 Hoops Alvin Robertson #132",
+  ])(
+    "does not substitute a conflicting title for an explicit search (%s)",
+    (title) => {
+      expect(manualResults(typed, title)).toEqual([]);
+      expect(
+        manualResults('Alvin Robertson "132" Hoops 1992-93', title),
+      ).toEqual([]);
+    },
+  );
+  it("ranks a corroborated product ahead of a number match with a different brand", () => {
+    const exact = manualResults(typed, "1992-93 Hoops Alvin Robertson #132")[0];
+    const other = manualResults(
+      typed,
+      "1992-93 Upper Deck Alvin Robertson #132",
+    )[0];
+    expect(other.score).toBeLessThan(exact.score);
+    expect(other.score).toBeLessThan(0.75);
+    expect(other.diagnostics.ranking).toMatchObject({
+      numberBonus: 0,
+      setBonus: 0,
+    });
+    // The publisher alone can still give the collector a useful lead.
+    expect(
+      manualResults(typed, "1992-93 SkyBox Alvin Robertson #132"),
+    ).toHaveLength(1);
+  });
+  it("supports number padding and a set-first query without assigning the set as player", () => {
+    const title = "1992-93 Hoops Alvin Robertson #0132";
+    expect(manualResults(typed, title)).toMatchObject([
+      { player: "Alvin Robertson" },
+    ]);
+    const product = manualResults(
+      "NBA Hoops #132",
+      title.replace("#0132", "#132"),
+    );
+    expect(product).toHaveLength(1);
+    expect(product[0].player).not.toBe("Nba Hoops");
+  });
   it("keeps Google page matches when an adjacent result has no title, and ranks full image matches first", async () => {
     const service = new LookupService(
       config({ CARD_DISCOVERY: "true", GOOGLE_VISION_API_KEY: "local-test" }),
@@ -397,7 +524,7 @@ describe("review with spatial hints", () => {
     await expect(
       lookup.discover("google_vision", "", preview),
     ).rejects.toMatchObject({
-      message: expect.stringMatching(/timed out/i),
+      message: "Search timed out. Please try again.",
     });
   });
 });

@@ -1,4 +1,5 @@
 import {
+  matchesCopyright,
   parseStructuredCardHints,
   StructuredCardHints,
 } from "../common/card-hints.util";
@@ -16,6 +17,8 @@ type Word = {
 // Coordinates only have meaning within a single uncropped OCR attempt.
 function page(tsv: string) {
   const words: Word[] = [];
+  const uncertain = new Set<string>();
+  const confirmed = new Set<string>();
   let width = 0;
   let height = 0;
   for (const line of tsv.split("\n")) {
@@ -26,8 +29,10 @@ function page(tsv: string) {
       height = h;
     }
     const text = row[11]?.trim();
-    if (row[0] !== "5" || !text || !(w > 0 && h > 0 && confidence >= 40))
-      continue;
+    if (row[0] !== "5" || !text || !(w > 0 && h > 0)) continue;
+    const number = text.match(/^#(\d{1,6})$/)?.[1];
+    if (number) (confidence < 40 ? uncertain : confirmed).add(number);
+    if (!(confidence >= 40)) continue;
     words.push({
       text,
       left,
@@ -38,7 +43,12 @@ function page(tsv: string) {
       confidence,
     });
   }
-  return { words: words.sort((a, b) => a.y - b.y), width, height };
+  return {
+    words: words.sort((a, b) => a.y - b.y),
+    width,
+    height,
+    uncertainNumbers: [...uncertain].filter((n) => !confirmed.has(n)),
+  };
 }
 
 // Tesseract may interleave two columns or put each token in a separate block.
@@ -67,6 +77,17 @@ function segments(words: Word[]) {
   return groups;
 }
 
+// A third line can be a middle name followed by a surname, or a
+// surname followed by a suffix or basketball club. Only stop after two names.
+const trailingLabels = new Set(
+  (
+    "HAWKS CELTICS NETS HORNETS BULLS CAVALIERS MAVERICKS NUGGETS " +
+    "PISTONS WARRIORS ROCKETS PACERS CLIPPERS LAKERS GRIZZLIES HEAT BUCKS TIMBERWOLVES " +
+    "PELICANS KNICKS THUNDER MAGIC SIXERS SUNS BLAZERS KINGS SPURS RAPTORS JAZZ WIZARDS " +
+    "SUPERSONICS SONICS BULLETS"
+  ).split(" "),
+);
+
 function stackedPlayer(groups: Word[][]) {
   const names = new Set<string>();
   for (const [position] of groups) {
@@ -77,21 +98,26 @@ function stackedPlayer(groups: Word[][]) {
     )
       continue;
     const stack: string[] = [];
+    let suffix = "";
     let prev = position;
     for (const group of groups) {
       const word = group[0];
       if (word.y <= prev.y) continue;
       if (word.y - prev.y > prev.height * 2.6) break;
       if (Math.abs(word.x - position.x) > position.height * 1.25) continue;
+      if (group.length !== 1 || word.confidence < 70) break;
+      if (stack.length >= 2 && /^(?:JR|SR|II|III|IV|V)\.?$/.test(word.text)) {
+        suffix = " " + word.text.replace(".", "").replace(/R$/, "r");
+        break;
+      }
       if (
-        group.length !== 1 ||
-        word.confidence < 70 ||
         !/^[A-Z][A-Z'-]{1,23}$/.test(word.text) ||
         /^(?:BORN|DRAFTED|HEIGHT|WEIGHT|COLLEGE|TEAM|YEAR|TOTALS)$/.test(
           word.text,
         )
       )
         break;
+      if (stack.length >= 2 && trailingLabels.has(word.text)) break;
       stack.push(word.text);
       prev = word;
     }
@@ -100,21 +126,56 @@ function stackedPlayer(groups: Word[][]) {
         [stack[0], stack[stack.length - 1]]
           .join(" ")
           .toLowerCase()
-          .replace(/\b[a-z]/g, (c) => c.toUpperCase()),
+          .replace(/\b[a-z]/g, (c) => c.toUpperCase()) + suffix,
       );
     }
   }
   return names.size === 1 ? [...names][0] : undefined;
 }
 
+// A season can be typeset on its own line immediately above or below a logo.
+// Do not read across columns or attach the last row of a statistics table.
+function stackedSeason(groups: Word[][], product: Word[]) {
+  const first = product[0];
+  const right = product[product.length - 1].right;
+  const nearby = groups.filter(([word, other]) => {
+    if (
+      other ||
+      word.confidence < 70 ||
+      !/^(?:19|20)?\d{2}[-/‐‑‒–—−](?:19|20)?\d{2}$/.test(word.text)
+    )
+      return false;
+    const distance = Math.abs(word.y - first.y);
+    return (
+      distance > first.height * 0.55 &&
+      distance <= Math.max(first.height, word.height) * 1.8 &&
+      word.x >= first.left &&
+      word.x <= right
+    );
+  });
+  return nearby.length === 1 ? nearby[0][0].text : undefined;
+}
+
 export function layoutHints(tsv: string, side: "front" | "back") {
-  const { words, width, height } = page(tsv);
+  const { words, width, height, uncertainNumbers } = page(tsv);
   if (!words.length || !width || !height) return undefined;
   const groups = segments(words);
   const labels: StructuredCardHints[] = [];
+  const frontDates: StructuredCardHints[] = [];
   const corners = new Set<string>();
+  const headings: string[][] = [];
   for (const group of groups) {
     const first = group[0];
+    if (
+      side === "back" &&
+      group.length === 2 &&
+      first.y < height * 0.25 &&
+      group.every(
+        (w) => w.confidence >= 90 && /^[a-z][a-z'-]{2,23}$/i.test(w.text),
+      )
+    ) {
+      headings.push(group.map((w) => w.text));
+    }
     if (
       side === "back" &&
       group.length === 1 &&
@@ -131,7 +192,15 @@ export function layoutHints(tsv: string, side: "front" | "back") {
     )
       corners.add(first.text);
 
-    const line = group.map((w) => w.text).join(" ");
+    let line = group.map((w) => w.text).join(" ");
+    if (
+      !/\d/.test(line) &&
+      group.length <= 3 &&
+      parseStructuredCardHints(line).brands.length
+    ) {
+      const season = stackedSeason(groups, group);
+      if (season) line = season + " " + line;
+    }
     if (
       !/\d{2}/.test(line) ||
       /\b(?:born|dob|drafted|pts|reb|ast|avg|gp|fg|totals)\b/i.test(line)
@@ -140,11 +209,37 @@ export function layoutHints(tsv: string, side: "front" | "back") {
     const parsed = parseStructuredCardHints(line);
     if (parsed.copyrightYear || (parsed.brands.length && parsed.years.length))
       labels.push(parsed);
+    else if (
+      side === "front" &&
+      group.length === 1 &&
+      first.confidence >= 80 &&
+      /^(?:19|20)\d{2}(?:[-/‐‑‒–—−](?:\d{2}|\d{4}))?$/.test(line) &&
+      (line.length === 4 || parsed.seasons.length)
+    )
+      frontDates.push(parsed);
   }
   return {
+    heading: headings.length === 1 ? headings[0] : undefined,
     player: side === "back" ? stackedPlayer(groups) : undefined,
     number: corners.size === 1 ? [...corners][0] : undefined,
-    labels,
+    uncertainNumbers,
+    labels: !labels.length && frontDates.length === 1 ? frontDates : labels,
+  };
+}
+
+// Reconcile parsed fields only. Coordinates from different OCR resolutions
+// never share a page. Sparse identifiers fill gaps in the accepted text pass.
+export function combineLayouts(
+  sparse: ReturnType<typeof layoutHints>,
+  full: ReturnType<typeof layoutHints>,
+) {
+  if (!sparse || !full) return sparse ?? full;
+  return {
+    heading: sparse.heading ?? full.heading,
+    player: sparse.player ?? full.player,
+    number: sparse.number ?? full.number,
+    uncertainNumbers: full.uncertainNumbers,
+    labels: [...full.labels, ...sparse.labels],
   };
 }
 
@@ -157,18 +252,22 @@ export function mergeLayoutHints(
   const labels = [...(front?.labels ?? []), ...(back?.labels ?? [])];
   const copyrightYear =
     labels.find((h) => h.copyrightYear)?.copyrightYear ?? raw.copyrightYear;
+  // A low-confidence hash in the full read can otherwise override an
+  // isolated corner. Keep the debug text and legible insert IDs intact.
+  const numbers = raw.cardNumbers.filter(
+    (n) => !back?.number || !back.uncertainNumbers.includes(n),
+  );
   const seasons = [...new Set(labels.flatMap((h) => h.seasons))];
   const years = [...new Set(labels.flatMap((h) => h.years))];
   return {
     ...raw,
     ...(back?.player ? { player: back.player } : {}),
-    cardNumbers:
-      raw.cardNumbers.length || !back?.number ? raw.cardNumbers : [back.number],
+    cardNumbers: numbers.length || !back?.number ? numbers : [back.number],
     brands: [...new Set([...labels.flatMap((h) => h.brands), ...raw.brands])],
     ...(copyrightYear ? { copyrightYear } : {}),
     years: copyrightYear ? [copyrightYear] : years,
     seasons: copyrightYear
-      ? seasons.filter((s) => s.startsWith(copyrightYear + "-"))
+      ? seasons.filter((s) => matchesCopyright(s, copyrightYear))
       : seasons,
   };
 }

@@ -1,4 +1,5 @@
-import { layoutHints, mergeLayoutHints } from "./card-layout";
+import { combineLayouts, layoutHints, mergeLayoutHints } from "./card-layout";
+import { tokenize } from "../common/normalize.util";
 import { isLocalOnly } from "../common/runtime";
 import {
   Injectable,
@@ -189,7 +190,7 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
     // Sparse text finds isolated serials and the copyright line that page
     // segmentation often drops. Keep only those fields alongside the main read.
     let identifiers = "";
-    let layout: ReturnType<typeof layoutHints>;
+    let sparseLayout: ReturnType<typeof layoutHints>;
     if (sideLabel === "back") {
       const sparse = await sharp(fileBuffer)
         .rotate()
@@ -206,7 +207,7 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
         Tesseract.PSM.SPARSE_TEXT,
       );
       if (read) {
-        layout = read.layout;
+        sparseLayout = read.layout;
         const hints = parseStructuredCardHints("", read.text);
         identifiers = [
           ...hints.cardNumbers.filter((n) => /^[A-Z]{1,5}-\d/.test(n)),
@@ -217,9 +218,9 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
           .join(" ");
       }
     }
-    const withIdentifiers = (text: string) => ({
+    const withIdentifiers = (text: string, accepted?: OcrAttempt) => ({
       text: [identifiers, text].filter(Boolean).join(" "),
-      layout,
+      layout: combineLayouts(sparseLayout, accepted?.layout),
     });
 
     const fullPassModes: Array<{ name: string; psm: Tesseract.PSM }> = [
@@ -236,10 +237,23 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
           mode.psm,
         );
         if (attempt) {
-          layout ??= attempt.layout;
           attempts.push(attempt);
           if (attempt.quality >= 0.86) {
-            return withIdentifiers(attempt.text);
+            const result = withIdentifiers(attempt.text, attempt);
+            if (
+              sideLabel === "back" &&
+              variant.name === "normalized" &&
+              mode.name === "auto" &&
+              !identifiers
+            ) {
+              result.text = await this.recoverHeading(
+                worker,
+                variant.buffer,
+                result.text,
+                result.layout,
+              );
+            }
+            return result;
           }
         }
       }
@@ -285,9 +299,9 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
       return withIdentifiers("");
     }
 
-    const best = [...attempts].sort((a, b) => b.quality - a.quality)[0];
-    const topTexts = [...attempts]
-      .sort((a, b) => b.quality - a.quality)
+    const sorted = [...attempts].sort((a, b) => b.quality - a.quality);
+    const best = sorted[0];
+    const topTexts = sorted
       .map((item) => item.text)
       .filter((value, index, array) => array.indexOf(value) === index)
       .slice(0, 3);
@@ -300,7 +314,44 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
       );
     }
 
-    return withIdentifiers(merged || best.text);
+    return withIdentifiers(
+      merged || best.text,
+      sorted.find((attempt) => attempt.layout),
+    );
+  }
+
+  // A clean paragraph can score well even when its heading is missing.
+  // Keep the accepted body if a second sparse read fails or is ambiguous.
+  private async recoverHeading(
+    worker: Tesseract.Worker,
+    image: Buffer,
+    text: string,
+    layout: ReturnType<typeof layoutHints>,
+  ) {
+    if (
+      layout?.number ||
+      layout?.player ||
+      layout?.labels.length ||
+      parseStructuredCardHints(text).cardNumbers.length
+    )
+      return text;
+    let heading = layout?.heading;
+    if (!heading) {
+      const retry = await this.runAttempt(
+        worker,
+        image,
+        "back:normalized:sparse",
+        Tesseract.PSM.SPARSE_TEXT,
+      ).catch(() => null);
+      heading = retry?.layout?.heading;
+    }
+    if (!heading) return text;
+    // Preserve the words for catalog matching without asserting an identity.
+    const body = new Set(tokenize(text));
+    return body.has(heading[1].toLowerCase()) &&
+      !body.has(heading[0].toLowerCase())
+      ? heading.join(" ") + " " + text
+      : text;
   }
 
   private async runAttempt(
@@ -347,7 +398,9 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
       label,
       layout:
         result.data.tsv &&
-        (label === "back:identifiers" || label.startsWith("front:normalized:"))
+        (label === "back:identifiers" ||
+          label.includes(":normalized:") ||
+          label.includes(":thresholded:"))
           ? layoutHints(
               result.data.tsv,
               label.startsWith("front") ? "front" : "back",

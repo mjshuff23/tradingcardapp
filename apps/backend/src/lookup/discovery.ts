@@ -1,5 +1,9 @@
 import { extractExplicitCardNumbers } from "../common/catalog-normalization.util";
-import { StructuredCardHints } from "../common/card-hints.util";
+import {
+  matchesCopyright,
+  parseStructuredCardHints,
+  StructuredCardHints,
+} from "../common/card-hints.util";
 import { normalizeText } from "../common/normalize.util";
 import { SourceHint } from "../common/source-hint.type";
 
@@ -19,8 +23,8 @@ export function discoveryQuery(
   player?: string,
 ) {
   const number = hints.cardNumbers[0];
-  const season = hints.seasons.find(
-    (s) => !hints.copyrightYear || s.startsWith(hints.copyrightYear + "-"),
+  const season = hints.seasons.find((s) =>
+    matchesCopyright(s, hints.copyrightYear),
   );
   return [
     hints.player ?? playerFromText(text) ?? player,
@@ -33,14 +37,31 @@ export function discoveryQuery(
     .join(" ");
 }
 
+// Only the structured "player #number" or 'player "number"' form gives
+// an explicit player. Product-first and free-form queries remain editable.
+export function searchPlayer(query: string) {
+  const name = query.match(/^(.+?)\s+(?=[#"]\s*[a-z0-9-]*\d)/i)?.[1]?.trim();
+  if (!name || !/^[\p{L}'.’-]+(?:\s+[\p{L}'.’-]+){1,3}$/u.test(name)) return;
+  const { brands, subsets } = parseStructuredCardHints(name);
+  if (
+    brands.length ||
+    subsets.length ||
+    /\b(?:nba|nfl|mlb|nhl|basketball|baseball|football|hockey|cards?)\b/i.test(
+      name,
+    )
+  )
+    return;
+  return name;
+}
+
 // A checklist title may name only the set. Use a short, literal checklist
 // entry when it actually contains the requested identifier and player.
 export function cardResultTitle(title: string, content: string, query: string) {
   const number =
     extractExplicitCardNumbers(query)[0] ?? query.match(/"(\d{1,6})"/)?.[1];
   if (!number) return title;
-  const name = query.split(/["#]/, 1)[0].trim();
-  if (!/^[a-z'.-]+(?: [a-z'.-]+){1,3}$/i.test(name)) return title;
+  const name = searchPlayer(query);
+  if (!name) return title;
   const wanted = normalizeText(number + " " + name);
   const hasNumber = extractExplicitCardNumbers(title).length > 0;
   if (hasNumber && !/\bchecklist\b/i.test(title)) return title;

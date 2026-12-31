@@ -79,3 +79,13 @@ it("finds a dropped dash even after the card number", () => {
     "1992-93",
   ]);
 });
+
+it.each([
+  "12/13/14 Topps",
+  "03/04/05 Topps",
+  "12-13-14 Hoops",
+  "Topps 2013/14/15",
+])("rejects a partial season inside %s", (value) => {
+  expect(parseStructuredCardHints(value).seasons).toEqual([]);
+  expect(parseStructuredCardHints("13/14 Topps").seasons).toEqual(["2013-14"]);
+});

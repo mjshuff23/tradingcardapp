@@ -25,31 +25,59 @@ const portrait: Word[] = [
   ["1964", 359, 655, 45, 17],
 ];
 
-async function readBack(words: Word[]) {
+async function readBack(
+  words: Word[],
+  fullBack?: Word[],
+  frontPasses: Word[][] = [],
+  weakBackPasses = 0,
+  extraBack?: Word[],
+) {
   const img = await sharp({
     create: { width: 400, height: 284, channels: 3, background: "white" },
   })
     .png()
     .toBuffer();
-  const tsv = [
-    "1\t1\t0\t0\t0\t0\t0\t0\t1200\t852\t-1\t",
-    ...words.map(([word, x, y, w, h, confidence = 93], i) =>
-      [5, 1, i, 1, 1, 1, x, y, w, h, confidence, word].join("\t"),
-    ),
-  ].join("\n");
+  const makeTsv = (rows: Word[]) =>
+    [
+      "1\t1\t0\t0\t0\t0\t0\t0\t1200\t852\t-1\t",
+      ...rows.map(([word, x, y, w, h, confidence = 93], i) =>
+        [5, 1, i, 1, 1, 1, x, y, w, h, confidence, word].join("\t"),
+      ),
+    ].join("\n");
+  const tsv = makeTsv(words);
   const text = words.map(([word]) => word).join(" ");
+  const front = await sharp(img).rotate(90).png().toBuffer();
+  let backPass = 0;
+  let frontPass = 0;
   const worker = {
-    recognize: async (_: Buffer, options: Tesseract.WorkerParams) => ({
-      data:
-        options.tessedit_pageseg_mode === Tesseract.PSM.SPARSE_TEXT
-          ? { text, tsv, confidence: 90 }
-          : {
-              text:
-                "Milwaukee basketball ".repeat(8) +
-                " BORN: July 22, 1962 1991-92 Milwaukee 1992 with 2.56 spg",
-              confidence: 91,
-            },
-    }),
+    recognize: async (image: Buffer, options: Tesseract.WorkerParams) => {
+      const { width, height } = await sharp(image).metadata();
+      const isBack = width > height;
+      if (isBack && backPass++ === 0) {
+        expect(options.tessedit_pageseg_mode).toBe(Tesseract.PSM.SPARSE_TEXT);
+        return { data: { text, tsv, confidence: 90 } };
+      }
+      const rows = isBack
+        ? backPass === 3 && extraBack
+          ? extraBack
+          : fullBack
+        : frontPasses[frontPass++];
+      const weak = isBack
+        ? backPass <= weakBackPasses + 1
+        : frontPass < frontPasses.length;
+      const line = rows?.map(([word]) => word).join(" ") ?? "";
+      return {
+        data: {
+          text: weak
+            ? line || "unclear"
+            : line +
+              " Milwaukee basketball ".repeat(8) +
+              " BORN: July 22, 1962 1991-92 Milwaukee 1992 with 2.56 spg",
+          tsv: (rows && !weak) || (rows && !isBack) ? makeTsv(rows) : undefined,
+          confidence: weak ? 45 : 91,
+        },
+      };
+    },
     terminate: async () => undefined,
   };
   jest
@@ -60,7 +88,7 @@ async function readBack(words: Word[]) {
   );
   try {
     const result = await service.extractText({
-      frontBuffer: img,
+      frontBuffer: front,
       frontFilename: "front.jpg",
       backBuffer: img,
       backFilename: "back.jpg",
@@ -149,3 +177,161 @@ it("ignores a season if the only product elsewhere on the row is separated by a 
   expect(result.hints.seasons).toEqual([]);
   expect(result.hints.years).toEqual([]);
 });
+
+it.each(["BUCKS", "CELTICS"])(
+  "does not replace a stacked surname with %s",
+  async (label) => {
+    const result = await readBack([
+      ["132", 90, 61, 55, 33],
+      ["GUARD", 174, 352, 148, 30],
+      ["ALVIN", 192, 405, 111, 22],
+      ["ROBERTSON", 124, 433, 246, 25],
+      [label, 195, 461, 104, 22],
+    ]);
+    expect(discoveryQuery(result.text, result.hints)).toBe(
+      'Alvin Robertson "132"',
+    );
+  },
+);
+
+it("keeps the season directly above a product when copyright uses the second year", async () => {
+  const result = await readBack([
+    ...portrait,
+    ["1992–93", 654, 699, 95, 20],
+    ["Hoops", 660, 724, 82, 20],
+    ["©", 98, 766, 20, 20],
+    ["1993", 124, 766, 64, 20],
+    ["SKYBOX", 196, 766, 95, 20],
+  ]);
+  expect(result.hints.copyrightYear).toBe(1993);
+  expect(discoveryQuery(result.text, result.hints)).toContain("Hoops 1992-93");
+});
+
+it("does not pair a season from a stats column with a product below the table", async () => {
+  const result = await readBack([
+    ...portrait,
+    ["1992–93", 654, 699, 95, 20],
+    ["GP", 766, 699, 28, 20],
+    ["Hoops", 660, 724, 82, 20],
+  ]);
+  expect(result.hints.seasons).toEqual([]);
+});
+
+it("retains a product season read only on the full back pass alongside the sparse identifier", async () => {
+  const result = await readBack(portrait, [
+    ["NBA", 500, 690, 66, 20],
+    ["Hoops", 582, 691, 79, 20],
+    ["1992–93", 675, 691, 95, 20],
+  ]);
+  expect(discoveryQuery(result.text, result.hints)).toBe(
+    'Alvin Robertson "132" Hoops 1992-93',
+  );
+});
+
+it.each([0, 2])(
+  "recovers missing back-side fields from an accepted full pass after %i weak reads",
+  async (weak) => {
+    const result = await readBack(
+      [["GUARD", 174, 352, 148, 30]],
+      portrait,
+      [],
+      weak,
+    );
+    expect(discoveryQuery(result.text, result.hints)).toBe(
+      'Alvin Robertson "132"',
+    );
+  },
+);
+it("uses the front layout associated with the winning text", async () => {
+  const result = await readBack(portrait, undefined, [
+    [
+      ["1991", 200, 55, 80, 20],
+      ["Topps", 286, 55, 80, 20],
+    ],
+    [
+      ["1992", 200, 55, 80, 20],
+      ["Topps", 286, 55, 80, 20],
+    ],
+  ]);
+  expect(discoveryQuery(result.text, result.hints)).toBe(
+    'Alvin Robertson "132" Topps 1992',
+  );
+});
+it.each(["1992–93", "1992"])(
+  "retains a standalone front product date %s while excluding back statistics",
+  async (date) => {
+    const result = await readBack(portrait, undefined, [
+      [
+        [date, 100, 65, 100, 20],
+        ["Hoops", 760, 600, 68, 20],
+      ],
+    ]);
+    expect(result.hints.years[0]).toBe(1992);
+    expect(discoveryQuery(result.text, result.hints)).toContain(
+      date.replace("–", "-"),
+    );
+  },
+);
+it.each([
+  ["JR", "Jr"],
+  ["III", "III"],
+])("keeps a stacked surname and %s suffix", async (suffix, expected) => {
+  const result = await readBack([
+    ["GUARD", 174, 352, 148, 30],
+    ["TIM", 192, 405, 111, 22],
+    ["HARDAWAY", 124, 433, 246, 25],
+    [suffix, 195, 461, 104, 22],
+  ]);
+  expect(result.hints.player).toBe("Tim Hardaway " + expected);
+});
+
+it("keeps the corner number over a low-confidence hash in fine print", async () => {
+  const result = await readBack(
+    [["36", 173, 110, 34, 35, 96]],
+    [
+      ["card/hologram", 100, 770, 165, 20],
+      ["combination", 278, 770, 130, 20],
+      ["#2", 420, 770, 40, 21, 11],
+    ],
+  );
+  expect(result.text).toContain("#2");
+  expect(result.hints.cardNumbers).toEqual(["36"]);
+});
+it("keeps a legible insert identifier ahead of a numeric corner", async () => {
+  const result = await readBack(
+    [["36", 173, 110, 34, 35, 96]],
+    [["#MJ-22", 420, 770, 111, 21, 97]],
+  );
+  expect(result.hints.cardNumbers).toEqual(["MJ-22"]);
+});
+
+it.each([
+  ["ROBINSON", 96, true],
+  ["ROBINSON", 38, false],
+  ["OTHER", 96, false],
+] as const)(
+  "recovers only a clear two-word heading supported by the body when identifiers are absent (%s, %i)",
+  async (surname, confidence, expected) => {
+    const result = await readBack(
+      [
+        ["DAV", 320, 123, 65, 20],
+        ["J", 410, 123, 12, 21],
+        ["D", 430, 123, 17, 21],
+        ["robinson", 468, 122, 140, 27],
+      ],
+      [
+        ["Robinson", 125, 502, 123, 18],
+        ["established", 265, 502, 126, 18],
+      ],
+      [],
+      0,
+      [
+        ["DAVID", 332, 124, 112, 32, 96],
+        [surname, 467, 124, 123, 33, confidence],
+      ],
+    );
+    expect(result.backText.includes("DAVID ROBINSON")).toBe(expected);
+    expect(result.backText).toContain("Robinson established");
+    expect(result.hints.player).toBeUndefined();
+  },
+);

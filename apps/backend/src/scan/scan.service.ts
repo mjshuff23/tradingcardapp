@@ -10,7 +10,11 @@ import sharp from "sharp";
 import { CollectionStatus, Prisma } from "../prisma/client";
 import { DEFAULT_LOCAL_USER } from "../common/catalog-normalization.util";
 import { buildCardKey } from "../common/card-key.util";
-import { discoveryQuery, playerFromText } from "../lookup/discovery";
+import {
+  discoveryQuery,
+  playerFromText,
+  searchPlayer,
+} from "../lookup/discovery";
 import { DiscoverScanDto } from "./dto/discover-scan.dto";
 import {
   parseStructuredCardHints,
@@ -47,8 +51,26 @@ import {
 } from "./scan-diagnostics.util";
 
 function sameCardNumber(a: string, b: string) {
-  const key = (n: string) => normalizeText(n).replace(/ /g, "");
+  const key = (n: string) => {
+    const value = normalizeText(n).replace(/ /g, "");
+    return /^\d+$/.test(value) ? value.replace(/^0+(?=\d)/, "") : value;
+  };
   return key(a) === key(b);
+}
+
+// The stacked name uses first and last. Allow a catalog middle name
+// only when the printed number also matches. Preserve generational suffixes.
+function matchesSpatialPlayer(
+  player: string | null,
+  spatial: string,
+  numbered: boolean,
+) {
+  const name = normalizeText(player);
+  if (name === spatial) return true;
+  const parts = name.split(" ");
+  return (
+    numbered && parts.length === 3 && parts[0] + " " + parts[2] === spatial
+  );
 }
 
 function catalogId(diagnostics: Prisma.JsonValue) {
@@ -952,25 +974,45 @@ export class ScanService {
     const numbers = ocr.hints.cardNumbers;
     const lookupHints = ocr.lookup.hints.filter((hint) => {
       if (!this.isLookupHintCardLike(hint)) return false;
-      // A name match cannot rescue a different printing such as #AW2 vs #132.
-      if (numbers.length !== 1) return true;
-      const listed = parseStructuredCardHints(hint.title).cardNumbers;
-      return (
-        !listed.length || listed.some((n) => sameCardNumber(n, numbers[0]))
-      );
+      const listed = parseStructuredCardHints(hint.title);
+      // A multi-card page cannot establish which identifier describes this
+      // player. Only accept a unique match or a title with no stated number.
+      if (
+        numbers.length === 1 &&
+        listed.cardNumbers.some((n) => !sameCardNumber(n, numbers[0]))
+      )
+        return false;
+      if (
+        options.searchQuery &&
+        ocr.hints.years.length &&
+        listed.years.length &&
+        !listed.years.some((year) => ocr.hints.years.includes(year))
+      )
+        return false;
+      if (
+        options.searchQuery &&
+        ocr.hints.seasons.length === 1 &&
+        listed.seasons.length &&
+        !listed.seasons.includes(ocr.hints.seasons[0])
+      )
+        return false;
+      return true;
     });
     const lookupCorpus = normalizeText(
       lookupHints.map((hint) => hint.title).join(" "),
     );
-    const searchName = normalizeText(options.searchQuery?.split(/["#]/, 1)[0]);
     const lockedPlayer = options.searchQuery
-      ? searchName.split(" ").length >= 2 && lookupCorpus.includes(searchName)
-        ? searchName
-        : null
+      ? normalizeText(searchPlayer(options.searchQuery)) || null
       : normalizeText(ocr.hints.player ?? playerFromText(ocrText)) ||
         this.detectLockedPlayer(
           `${ocrText} ${backText} ${lookupCorpus}`,
-          references,
+          // A teammate mentioned in the biography cannot override a
+          // different printed number just because both names were legible.
+          numbers.length === 1
+            ? references.filter(
+                (r) => r.cardNumber && sameCardNumber(r.cardNumber, numbers[0]),
+              )
+            : references,
         );
     const lookupDerivedReferences = this.buildLookupDerivedReferences(
       lookupHints,
@@ -981,7 +1023,7 @@ export class ScanService {
       spatialPlayer && numbers.length === 1
         ? references.filter(
             (r) =>
-              normalizeText(r.player) === spatialPlayer &&
+              matchesSpatialPlayer(r.player, spatialPlayer, !!r.cardNumber) &&
               (!r.cardNumber || sameCardNumber(r.cardNumber, numbers[0])),
           )
         : references;
@@ -1091,10 +1133,17 @@ export class ScanService {
           ...ocr.hints.brands,
           ...ocr.hints.subsets,
         ]);
-        const numberBonus = this.computeNumberBonus(
-          reference,
-          ocr.hints.cardNumbers,
-        );
+        // Card numbers repeat across products. A publisher-only hit can be
+        // useful for review, but must not trigger automatic selection when
+        // none of the requested product clues agree.
+        const differentProduct =
+          options.searchQuery &&
+          ocr.hints.brands.length > 0 &&
+          reference.brand &&
+          setBonus === 0;
+        const numberBonus = differentProduct
+          ? 0
+          : this.computeNumberBonus(reference, numbers);
         const lookupBonus =
           structuredReference && lookupHints.length > 0
             ? this.computeLookupBonus(searchable, lookupCorpus)
@@ -1591,11 +1640,6 @@ export class ScanService {
         continue;
       }
 
-      const normalizedTitle = normalizeText(hint.title);
-      if (lockedPlayer && !normalizedTitle.includes(lockedPlayer)) {
-        continue;
-      }
-
       const parsed = this.parseLookupHintTitle(hint.title, lockedPlayer);
       if (!parsed) {
         continue;
@@ -1986,7 +2030,10 @@ export class ScanService {
       return false;
     }
 
-    if (lockedPlayer && !normalizedTitle.includes(lockedPlayer)) {
+    if (
+      lockedPlayer &&
+      !(" " + normalizedTitle + " ").includes(" " + lockedPlayer + " ")
+    ) {
       return false;
     }
 

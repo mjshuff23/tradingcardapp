@@ -25,3 +25,17 @@ The Robertson query contains Alvin Robertson and 132, omits birth and career dat
 - Confirmed the local launcher's hidden stdin path with a dummy key. The backend listed google_vision and automatic providers stayed off. No live Vision request. Keep real credentials outside this worktree.
 - Final checks passed. npm run verify ran 114 backend tests across 21 suites, both type checks, lint (three existing frontend image warnings), and both production builds. The alternate-port demo passed verify:integration and verify:e2e. All 12 migrations were current with no Prisma schema drift. Auth isolation, duplicate protection, binder and SPx scans passed.
 - Fresh two-photo upload and mobile reload showed one unselected Alvin Robertson #132 draft. The Google button appeared with simulated provider availability and issued one request on click. The simulated error kept the draft. The low-resolution footer never reliably recovered Hoops, SkyBox or 1992. Live Google results remain unverified.
+
+## Review follow-up
+
+1. Compare the branch to main with the same offline gallery and targeted layout and lookup examples. Verify external review comments independently.
+2. Write regressions for confirmed scan and ranking issues, then test fixes in the isolated demo.
+3. Recheck the PR head and both reviews after pushing. Keep production unchanged.
+
+### PR 72 review
+
+- Compared main and the opening PR commit using both photos of every local SPx demo card, Tesseract with no network providers and the same list of 50 catalog references. Count a hit only when the first result matches both player and number. Main matched 43/50, the opening commit 44/50. These are development fixtures, not an independent accuracy estimate.
+- Reproduced misleading matches for team labels, suffixes, a different player with the requested number, ambiguous listings, disjoint dates, conflicting products and adjacent teammates in card biographies. Regression tests failed first. A number can contribute to automatic selection only when the named product has supporting evidence or no known brand competes. Keep partial publisher matches available for review.
+- Checked the three Cubic comments and five CodeRabbit comments. Tests reproduced missed full-pass identifiers, the wrong front pass winning, loss of valid front dates, dates parsed inside three-part calendar dates, a lost suffix and a rejected catalog middle name. Assert the entire public timeout message so provider details cannot slip through. Accept a single high-confidence front date and spatial product labels instead of restoring arbitrary raw biography dates.
+- The first gallery rerun exposed a lost Stackhouse match. The 96-confidence corner 36 now beats a low-confidence hash in the footer. Another run reached 49/50. For David Robinson, the body had only the shared surname. A higher-resolution sparse read recovered a two-word heading. Retry only for an unidentified back and require the second word to occur in the body before adding it to the text. No cloud calls.
+- Final local pass matched all 50 first results by player and number, including Robinson with a low score of 0.415. This checks catalog ranking, not independent card identification. Passed 145 backend tests across 21 suites, both builds, type checks, lint with three existing frontend warnings, isolated integration and browser checks. Mobile reload on the two supplied photos kept one unselected Alvin Robertson #132 draft, without an invented date. A simulated Vision failure left review usable. No live provider or production changes.
