@@ -76,3 +76,14 @@ test("regenerating the same Garage config preserves the Docker bind mount", (t) 
     assert.equal(fs.statSync(output).mode & 0o777, 0o600);
   }
 });
+
+test("Railway staging reports usage when the destination is missing", () => {
+  const { spawnSync } = require("node:child_process");
+  const result = spawnSync("bash", ["infra/railway/stage.sh", "backend"], {
+    cwd: require("node:path").resolve(__dirname, ".."),
+    encoding: "utf8",
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /destination directory/);
+});
