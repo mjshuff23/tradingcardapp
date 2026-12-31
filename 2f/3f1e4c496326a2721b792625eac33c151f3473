@@ -1,0 +1,34 @@
+SPATIAL-OCR-PLAN.md
+  h_d7f45408b008e1 28-41
+apps/backend/src/common/card-hints.util.ts
+  h_d7f45408b008e1 57,82-86
+apps/backend/src/common/catalog-normalization.util.ts
+  h_d7f45408b008e1 164-180
+apps/backend/src/lookup/discovery.ts
+  h_d7f45408b008e1 2-6,26-27,40-56,63-64
+apps/backend/src/ocr/card-layout.ts
+  h_d7f45408b008e1 2,20-21,32-35,46-51,80-90,101,108-112,120,129,136-158,160,164,166,169-178,195-203,212-219,222,225-242,255-259,265,270
+apps/backend/src/ocr/ocr.service.ts
+  h_d7f45408b008e1 1-2,193,210,221,223,242-256,302-304,317-354,401-403
+apps/backend/src/scan/scan.service.ts
+  h_d7f45408b008e1 13-17,54-57,61-75,977-999,1005,1009-1015,1026,1136-1146,2033-2036
+apps/backend/test/card-discovery.spec.ts
+  h_d7f45408b008e1 338-464,527
+apps/backend/test/card-hints.util.spec.ts
+  h_d7f45408b008e1 82-91
+apps/backend/test/catalog-normalization.util.spec.ts
+  h_d7f45408b008e1 80-89
+apps/backend/test/spatial-ocr.spec.ts
+  h_d7f45408b008e1 28-34,40-47,49-51,53-80,91,180-337
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2f3f1e4c496326a2721b792625eac33c151f3473",
+  "prompts": {},
+  "humans": {
+    "h_d7f45408b008e1": {
+      "author": "Michael Shuff <mjshuff23@gmail.com>"
+    }
+  }
+}
