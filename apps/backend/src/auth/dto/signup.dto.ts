@@ -32,9 +32,12 @@ export class SignupDto {
   @MinLength(12, {
     message: "Password must be at least 12 characters long",
   })
-  @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*(),.?":{}|<>_\-+=[\]\\/'`;~]).+$/, {
-    message:
-      "Password must contain at least one uppercase letter, one lowercase letter, one number, and one symbol",
-  })
+  @Matches(
+    /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*(),.?":{}|<>_\-+=[\]\\/'`;~]).+$/,
+    {
+      message:
+        "Password must contain at least one uppercase letter, one lowercase letter, one number, and one symbol",
+    },
+  )
   password!: string;
 }

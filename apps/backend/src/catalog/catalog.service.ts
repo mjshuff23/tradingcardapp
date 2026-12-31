@@ -1,3 +1,4 @@
+import { isLocalOnly } from "../common/runtime";
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { CatalogDraftInput } from "../common/catalog-normalization.util";
 import { UploadedFile } from "../common/uploaded-file.type";
@@ -124,6 +125,12 @@ export class CatalogService {
 
     return {
       items,
+      summary: {
+        owned: owned.length,
+        wanted: wanted.length,
+        tradeOrSale: owned.filter((row) => row.isForTrade || row.isForSale)
+          .length,
+      },
       pagination: {
         page,
         pageSize,
@@ -766,7 +773,10 @@ export class CatalogService {
     const cardSet = definition.cardSet;
     const title = [
       cardSet?.yearManufactured ?? null,
-      definition.player,
+      definition.player?.trim().toLowerCase() ===
+      definition.name.trim().toLowerCase()
+        ? null
+        : definition.player,
       definition.name,
     ]
       .filter(Boolean)
@@ -994,6 +1004,7 @@ export class CatalogService {
   private async fetchExternalImage(
     url: string,
   ): Promise<{ buffer: Buffer; contentType: string }> {
+    if (isLocalOnly()) throw new NotFoundException("Remote images disabled.");
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 5000);
 
@@ -1172,7 +1183,7 @@ export class CatalogService {
 
   private resolveBackImageTarget(source: CardSource) {
     const backImageKey = source.row.backImageKey ?? null;
-    if (!backImageKey) {
+    if (!backImageKey || (isLocalOnly() && isHttpUrl(backImageKey))) {
       return null;
     }
 
@@ -1203,6 +1214,7 @@ export class CatalogService {
     }
 
     if (
+      !isLocalOnly() &&
       definition.canonicalImageUrl &&
       isHttpUrl(definition.canonicalImageUrl)
     ) {
@@ -1216,7 +1228,9 @@ export class CatalogService {
   }
 
   private resolveLegacyRemoteImageUrl(source: CardSource) {
-    return source.row.imageUrl && isHttpUrl(source.row.imageUrl)
+    return !isLocalOnly() &&
+      source.row.imageUrl &&
+      isHttpUrl(source.row.imageUrl)
       ? source.row.imageUrl
       : null;
   }

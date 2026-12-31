@@ -1,4 +1,14 @@
-import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
+import { isLocalOnly } from "../common/runtime";
+import {
+  BadGatewayException,
+  BadRequestException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  Logger,
+  OnModuleInit,
+} from "@nestjs/common";
+import { cardResultTitle, discoveryQuery, webHint } from "./discovery";
 import { ConfigService } from "@nestjs/config";
 import { ImageAnnotatorClient } from "@google-cloud/vision";
 import { StructuredCardHints } from "../common/card-hints.util";
@@ -20,6 +30,8 @@ export type LookupResult = {
 @Injectable()
 export class LookupService implements OnModuleInit {
   private readonly logger = new Logger(LookupService.name);
+  private demoRequests = 0;
+  private readonly paidRequests: { at: number; userId: string }[] = [];
   private visionClient: ImageAnnotatorClient | null = null;
 
   constructor(private readonly configService: ConfigService) {}
@@ -75,7 +87,149 @@ export class LookupService implements OnModuleInit {
     };
   }
 
+  discoveryProviders() {
+    if (this.configService.get<string>("CARD_DISCOVERY") !== "true") return [];
+    return [
+      ...(this.configService.get<string>("TAVILY_API_KEY") ? ["tavily"] : []),
+      ...(this.configService.get<string>("GOOGLE_VISION_API_KEY")
+        ? ["google_vision"]
+        : []),
+    ];
+  }
+
+  async discover(
+    provider: "tavily" | "google_vision",
+    query: string,
+    image?: Buffer,
+    userId = "anonymous",
+  ): Promise<SourceHint[]> {
+    if (!this.discoveryProviders().includes(provider))
+      throw new BadRequestException("Search provider unavailable.");
+    if (provider === "tavily" && !query.trim())
+      throw new BadRequestException("Enter a player, set or card number.");
+    if (provider === "google_vision" && !image)
+      throw new BadRequestException("Missing front image.");
+    if (isLocalOnly() && ++this.demoRequests > 25) {
+      throw new BadRequestException(
+        "Demo search limit reached. Restart the demo to allow another 25 requests.",
+      );
+    }
+    if (!isLocalOnly()) {
+      // Bound paid calls across all users on this process, including failures.
+      const now = Date.now();
+      while (
+        this.paidRequests.length &&
+        this.paidRequests[0].at <= now - 3600000
+      )
+        this.paidRequests.shift();
+      if (this.paidRequests.length >= 25)
+        throw new HttpException(
+          "Hourly search budget reached.",
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      if (
+        this.paidRequests.filter(
+          (r) => r.userId === userId && r.at > now - 60000,
+        ).length >= 5
+      )
+        throw new HttpException(
+          "Please wait a minute before searching again.",
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      this.paidRequests.push({ at: now, userId });
+    }
+    const options = {
+      method: "POST",
+      redirect: "error" as const,
+      signal: AbortSignal.timeout(12000),
+    };
+    try {
+      if (provider === "tavily") {
+        const response = await fetch("https://api.tavily.com/search", {
+          ...options,
+          headers: {
+            "Content-Type": "application/json",
+            Authorization:
+              "Bearer " + this.configService.get<string>("TAVILY_API_KEY"),
+          },
+          body: JSON.stringify({
+            query,
+            search_depth: "basic",
+            max_results: 8,
+            include_domains: [
+              "sportscardspro.com",
+              "tcdb.com",
+              "comc.com",
+              "psacard.com",
+              "ebay.com",
+            ],
+          }),
+        });
+        if (!response.ok) throw Error();
+        const { results } = (await response.json()) as {
+          results: Array<{ title: string; content: string; url: string }>;
+        };
+        return results
+          .map(({ title, content, url }, i) =>
+            webHint(
+              cardResultTitle(title, content ?? "", query),
+              url,
+              provider,
+              0.6 - i * 0.04,
+            ),
+          )
+          .filter(Boolean);
+      }
+      const response = await fetch(
+        "https://vision.googleapis.com/v1/images:annotate",
+        {
+          ...options,
+          headers: {
+            "Content-Type": "application/json",
+            "X-Goog-Api-Key": this.configService.get<string>(
+              "GOOGLE_VISION_API_KEY",
+            ),
+          },
+          body: JSON.stringify({
+            requests: [
+              {
+                image: { content: image.toString("base64") },
+                features: [{ type: "WEB_DETECTION", maxResults: 10 }],
+              },
+            ],
+          }),
+        },
+      );
+      if (!response.ok) throw Error();
+      const { responses } = (await response.json()) as {
+        responses: Array<{
+          error?: unknown;
+          webDetection?: {
+            pagesWithMatchingImages?: Array<{ pageTitle: string; url: string }>;
+          };
+        }>;
+      };
+      if (!responses[0] || responses[0].error) throw Error();
+      return (responses[0].webDetection?.pagesWithMatchingImages ?? [])
+        .slice(0, 10)
+        .map((page) =>
+          webHint(
+            this.stripHtml(page.pageTitle ?? ""),
+            page.url,
+            provider,
+            0.55,
+          ),
+        )
+        .filter(Boolean);
+    } catch {
+      throw new BadGatewayException(
+        "Search failed. Check the provider key or quota and try again.",
+      );
+    }
+  }
+
   private getProviders(): string[] {
+    if (isLocalOnly()) return [];
     const configured =
       this.configService.get<string>("LOOKUP_PROVIDERS") ?? "duckduckgo";
     const providers = new Set(
@@ -86,6 +240,7 @@ export class LookupService implements OnModuleInit {
         .filter((value) => ["google_vision", "duckduckgo"].includes(value)),
     );
 
+    if (configured.trim().toLowerCase() === "none") return [];
     providers.add("duckduckgo");
 
     if (this.hasGoogleCredentials()) {
@@ -150,7 +305,7 @@ export class LookupService implements OnModuleInit {
         hints.push({
           source: "web_lookup",
           provider: "google_vision",
-          title: `Google Vision page: ${pageTitle}`,
+          title: pageTitle,
           url: pageUrl,
           score: 0.55,
         });
@@ -213,6 +368,13 @@ export class LookupService implements OnModuleInit {
   }
 
   private buildQuery(input: LookupInput): string {
+    const focused = discoveryQuery(input.ocrText, input.hints);
+    if (
+      focused &&
+      (input.hints.cardNumbers.length || input.hints.copyrightYear) &&
+      /[a-z]{3}/i.test(focused)
+    )
+      return focused;
     const fromHints: string[] = [];
 
     if (input.hints.seasons.length) {

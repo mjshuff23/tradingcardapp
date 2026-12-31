@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import {
@@ -18,7 +19,9 @@ import {
 type AuthContextValue = {
   user: AuthUser | null;
   authenticated: boolean;
+  demoLoginAvailable: boolean;
   loading: boolean;
+  acceptSession: (session: AuthSession) => void;
   refresh: () => Promise<AuthSession>;
   login: (payload: { email: string; password: string }) => Promise<AuthSession>;
   signup: (payload: { username: string; email: string; password: string }) => Promise<AuthSession>;
@@ -31,35 +34,50 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<AuthSession>({ authenticated: false, user: null });
   const [loading, setLoading] = useState(true);
 
+  const version = useRef(0);
+  const acceptSession = (next: AuthSession) => {
+    version.current++;
+    setSession(next);
+    setLoading(false);
+  };
+
   const refresh = async () => {
+    const id = ++version.current;
     const nextSession = await getCurrentSession();
-    setSession(nextSession);
+    if (version.current === id) setSession(nextSession);
     return nextSession;
   };
 
   useEffect(() => {
-    void refresh().finally(() => setLoading(false));
+    let active = true;
+    const id = version.current;
+    void getCurrentSession()
+      .then((next) => { if (active && id === version.current) setSession(next); })
+      .catch(() => { /* Keep the current session if initialization fails. */ })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, []);
 
   const value = useMemo<AuthContextValue>(
     () => ({
       user: session.user,
       authenticated: session.authenticated,
+      demoLoginAvailable: session.demoLoginAvailable === true,
       loading,
       refresh,
+      acceptSession,
       login: async (payload) => {
         const nextSession = await loginRequest(payload);
-        setSession(nextSession);
+        acceptSession(nextSession);
         return nextSession;
       },
       signup: async (payload) => {
         const nextSession = await signupRequest(payload);
-        setSession(nextSession);
+        acceptSession(nextSession);
         return nextSession;
       },
       logout: async () => {
-        await logoutRequest();
-        setSession({ authenticated: false, user: null });
+        acceptSession(await logoutRequest());
       },
     }),
     [loading, session],

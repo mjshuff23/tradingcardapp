@@ -1,3 +1,4 @@
+import { isLocalOnly } from "../common/runtime";
 import { BadRequestException, Injectable } from "@nestjs/common";
 import { CollectionStatus } from "../prisma/client";
 import { parseCsv } from "../common/csv.util";
@@ -316,6 +317,7 @@ export class ImportService {
   }
 
   private async importImageFromUrl(imageUrl: string) {
+    if (isLocalOnly()) return null;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 5000);
 

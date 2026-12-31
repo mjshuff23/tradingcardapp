@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { AppShell } from '../../components/AppShell';
+import { CardOrigin } from '../../components/CardOrigin';
 import { CardImage } from '../../components/CardImage';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusPill } from '../../components/StatusPill';
@@ -249,7 +250,8 @@ function subcategoryOptions(taxonomy: CardTaxonomy | null, category: string | nu
 
 export default function CardDetailPage() {
   const router = useRouter();
-  const { authenticated, loading: authLoading } = useAuth();
+  const { authenticated: signedIn, loading: authLoading, user } = useAuth();
+  const authenticated = signedIn && !user?.isDemo;
   const cardId = useMemo(() => {
     const raw = router.query.cardId;
     if (!raw) {
@@ -508,7 +510,7 @@ export default function CardDetailPage() {
               <Link className={ghostButtonClass} href="/binder">
                 Back to binder
               </Link>
-              {!authLoading && !authenticated ? (
+              {!authLoading && !signedIn ? (
                 <Link className={primaryButtonClass} href="/login">
                   Log in to edit
                 </Link>
@@ -539,6 +541,7 @@ export default function CardDetailPage() {
                         : 'No confidence'
                     }
                   />
+                  <CardOrigin card={card} />
                   <StatusPill label={`Image ${card.imageSource.toLowerCase()}`} />
                 </div>
 
@@ -688,8 +691,9 @@ export default function CardDetailPage() {
                 >
                   <h2 className={surfaceTitleClass}>Viewing the demo card in read-only mode</h2>
                   <p className={cn(surfaceCopyClass, 'mt-3')}>
-                    Guests can inspect the richer card detail surface, but edits, trade flags, wishlist priority, and future profile activity belong to signed-in collectors.
+                    Guests can view cards and save new scans in demo mode. Use a personal account to edit your own collection.
                   </p>
+                  {signedIn ? <p className={surfaceCopyClass}>Log out of the demo to sign in with your own account.</p> : (
                   <div className={cn(actionRowClass, 'mt-5')}>
                     <Link className={primaryButtonClass} href="/login">
                       Log in
@@ -698,6 +702,7 @@ export default function CardDetailPage() {
                       Create account
                     </Link>
                   </div>
+                  )}
                 </section>
               ) : null}
 
@@ -713,7 +718,7 @@ export default function CardDetailPage() {
                     </div>
                   </div>
 
-                  <div className="mt-6 grid gap-4 lg:grid-cols-3">
+                  <div className={cn('mt-6 grid gap-4', authenticated ? 'lg:grid-cols-3' : 'sm:grid-cols-2')}>
                     <div className={cn(softSurfaceClass, 'p-4')}>
                       <h3 className={fieldLabelClass}>Front / primary</h3>
                       <CardImage alt={`${card.title} front`} src={card.frontImageUrl ?? card.imageUrl} />
@@ -768,10 +773,10 @@ export default function CardDetailPage() {
                       ) : null}
                     </div>
 
-                    <div className={cn(softSurfaceClass, 'p-4')}>
-                      <h3 className={fieldLabelClass}>Canonical fallback</h3>
-                      <CardImage alt={`${card.title} canonical`} src={card.canonicalImageUrl} />
-                      {authenticated ? (
+                    {authenticated ? (
+                      <div className={cn(softSurfaceClass, 'p-4')}>
+                        <h3 className={fieldLabelClass}>Canonical fallback</h3>
+                        <CardImage alt={`${card.title} canonical`} src={card.canonicalImageUrl} />
                         <div className={cn(actionRowClass, 'mt-4')}>
                           <label className={cn(secondaryButtonClass, fileButtonClass)}>
                             <input
@@ -794,8 +799,8 @@ export default function CardDetailPage() {
                             Clear
                           </button>
                         </div>
-                      ) : null}
-                    </div>
+                      </div>
+                    ) : null}
                   </div>
                 </section>
 

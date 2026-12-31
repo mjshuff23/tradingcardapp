@@ -40,6 +40,14 @@ describe("Swagger document", () => {
     expect(document.components?.schemas?.CardDetailDto).toBeDefined();
     expect(document.components?.schemas?.AuthSessionDto).toBeDefined();
 
+    expect(document.components?.schemas?.ScanDiscoveryDto).toMatchObject({
+      properties: {
+        query: { type: "string" },
+        providers: { type: "array" },
+        cardNumbers: { type: "array" },
+        copyrightYear: { type: "number" },
+      },
+    });
     await app.close();
   });
 });

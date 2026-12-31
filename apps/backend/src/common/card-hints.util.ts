@@ -3,6 +3,7 @@ import { normalizeText } from "./normalize.util";
 
 export type StructuredCardHints = {
   years: number[];
+  copyrightYear?: number;
   seasons: string[];
   cardNumbers: string[];
   brands: string[];
@@ -81,22 +82,33 @@ export function parseStructuredCardHints(
     ].filter((year) => year >= 1900 && year <= 2099),
   );
 
-  const explicitCardNumbers = extractExplicitCardNumbers(primaryText);
+  const copyright = primaryText.match(
+    /(?:©|copyright|\(c\))\s*((?:19|20)\d{2})\b/i,
+  );
+  const explicitCardNumbers = extractExplicitCardNumbers(
+    primaryText.replace(
+      /\bno\.?\s*\d+\s+(?:slot|spot|pick|position|rank)\b/gi,
+      " ",
+    ),
+  );
 
   const slabStyleNumbers = Array.from(
-    lowered.matchAll(/#\s*([a-z0-9]{3,8})\b/g),
+    lowered.matchAll(/#\s*([a-z0-9]{3,8})\b(?!-)/g),
   ).map((match) => match[1].toUpperCase());
 
   const cardNumbers = unique([...explicitCardNumbers, ...slabStyleNumbers])
     .filter((value) => !/^(19\d{2}|20\d{2})$/.test(value))
     .slice(0, 12);
 
-  const brands = BRAND_KEYWORDS.filter((brand) => normalized.includes(brand));
+  const brands = BRAND_KEYWORDS.filter((brand) =>
+    (" " + normalized + " ").includes(" " + brand + " "),
+  );
   const subsets = SUBSET_KEYWORDS.filter((subset) =>
-    normalized.includes(subset),
+    (" " + normalized + " ").includes(" " + subset + " "),
   );
 
   return {
+    ...(copyright ? { copyrightYear: Number(copyright[1]) } : {}),
     years,
     seasons,
     cardNumbers,

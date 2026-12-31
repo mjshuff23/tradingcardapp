@@ -1,3 +1,4 @@
+import type { Request, Response, NextFunction } from "express";
 import cookieParser from "cookie-parser";
 import { NestFactory } from "@nestjs/core";
 import { ValidationPipe } from "@nestjs/common";
@@ -17,8 +18,16 @@ async function bootstrap() {
       forbidNonWhitelisted: true,
     }),
   );
+  const allowed = buildOriginPolicy();
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (!allowed(req.headers.origin)) {
+      res.sendStatus(403);
+      return;
+    }
+    next();
+  });
   app.enableCors({
-    origin: buildCorsOriginMatcher(),
+    origin: true,
     credentials: true,
   });
 
@@ -34,36 +43,20 @@ async function bootstrap() {
   SwaggerModule.setup("api/docs", app, swaggerDocument);
 
   const port = process.env.PORT ? Number(process.env.PORT) : 3001;
-  await app.listen(port);
+  if (process.env.HOST) await app.listen(port, process.env.HOST);
+  else await app.listen(port);
 }
 
-function buildCorsOriginMatcher() {
+function buildOriginPolicy() {
   const configuredOrigins = (process.env.CORS_ORIGIN || "http://localhost:3000")
     .split(",")
     .map((value) => value.trim())
     .filter(Boolean);
 
-  return (
-    origin: string | undefined,
-    callback: (error: Error | null, allow?: boolean) => void,
-  ) => {
-    if (!origin) {
-      callback(null, true);
-      return;
-    }
-
-    if (configuredOrigins.includes(origin)) {
-      callback(null, true);
-      return;
-    }
-
-    if (isLocalDevOrigin(origin)) {
-      callback(null, true);
-      return;
-    }
-
-    callback(new Error(`CORS blocked for origin: ${origin}`), false);
-  };
+  return (origin?: string) =>
+    origin === undefined ||
+    configuredOrigins.includes(origin) ||
+    (process.env.NODE_ENV !== "production" && isLocalDevOrigin(origin));
 }
 
 function isLocalDevOrigin(origin: string) {

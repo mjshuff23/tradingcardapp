@@ -11,6 +11,7 @@ import {
   cn,
   finePrintClass,
   ghostButtonClass,
+  inputClass,
   messageClass,
   pageStackClass,
   primaryButtonClass,
@@ -22,7 +23,7 @@ import {
   surfaceTitleClass,
 } from '../../lib/ui';
 import { useAuth } from '../../lib/auth-context';
-import { getScan, ScanResponse } from '../../lib/api';
+import { discoverScan, DiscoveryProvider, getScan, ScanResponse } from '../../lib/api';
 
 const API_ORIGIN = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -50,9 +51,18 @@ function formatCandidateSet(candidate: ScanResponse['candidates'][number]) {
   return candidate.setName ?? candidate.legacySetText ?? candidate.set ?? 'Unknown set';
 }
 
+function suggestedId(scan: ScanResponse) {
+  const [first, second] = scan.candidates;
+  const signals = first?.diagnostics?.ranking;
+  if (!signals || first.score === second?.score) return null;
+  if (scan.discovery?.cardNumbers.length && signals.numberBonus <= 0) return null;
+  if (scan.discovery?.copyrightYear && first.year !== scan.discovery.copyrightYear) return null;
+  return signals.numberBonus > 0 || signals.setBonus > 0 ? first.id : null;
+}
+
 export default function ReviewScanPage() {
   const router = useRouter();
-  const { authenticated, loading } = useAuth();
+  const { user } = useAuth();
   const scanId = useMemo(() => {
     const raw = router.query.scanId;
     if (!raw) {
@@ -62,8 +72,18 @@ export default function ReviewScanPage() {
     return Number(Array.isArray(raw) ? raw[0] : raw);
   }, [router.query.scanId]);
 
+  return <Review key={[user?.id, scanId].join('/')} scanId={scanId} />;
+}
+
+function Review({ scanId }: { scanId: number | null }) {
+  const router = useRouter();
+  const { authenticated, loading } = useAuth();
+  const [query, setQuery] = useState('');
+  const [searching, setSearching] = useState<DiscoveryProvider | null>(null);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [scan, setScan] = useState<ScanResponse | null>(null);
-  const [selectedCandidateId, setSelectedCandidateId] = useState<number | null>(null);
+  const [manualId, setManualId] = useState<number | null>(null);
+  const selectedCandidateId = manualId ?? (scan ? suggestedId(scan) : null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -72,43 +92,49 @@ export default function ReviewScanPage() {
     }
 
     let stopped = false;
-
+    let failures = 0;
+    let poller: ReturnType<typeof setTimeout>;
     const fetchScan = async () => {
       try {
         const payload = await getScan(scanId);
-        if (stopped) {
-          return;
-        }
-
+        if (stopped) return;
+        failures = 0;
+        setError(null);
         setScan(payload);
-        if (payload.candidates.length > 0 && selectedCandidateId === null) {
-          setSelectedCandidateId(payload.candidates[0].id);
+        setQuery(payload.discovery?.query ?? '');
+        if (payload.status === 'QUEUED' || payload.status === 'PROCESSING') {
+          poller = setTimeout(fetchScan, 2000);
         }
       } catch (fetchError) {
-        if (!stopped) {
-          setError((fetchError as Error).message);
-        }
+        if (stopped) return;
+        if (++failures <= 3) poller = setTimeout(fetchScan, 1000 * 2 ** (failures - 1));
+        else setError((fetchError as Error).message);
       }
     };
 
     void fetchScan();
-
-    const poller = setInterval(() => {
-      if (
-        scan?.status === 'NEEDS_REVIEW' ||
-        scan?.status === 'FAILED' ||
-        scan?.status === 'CONFIRMED'
-      ) {
-        return;
-      }
-      void fetchScan();
-    }, 2000);
-
     return () => {
       stopped = true;
-      clearInterval(poller);
+      clearTimeout(poller);
     };
-  }, [authenticated, scanId, selectedCandidateId, scan?.status]);
+  }, [authenticated, scanId]);
+
+  const search = async (provider: DiscoveryProvider) => {
+    if (!scanId || searching) return;
+    setSearching(provider);
+    setSearchError(null);
+    try {
+      const result = await discoverScan(scanId, provider, query.trim());
+      setScan(result);
+      setManualId(current =>
+        result.candidates.some(candidate => candidate.id === current) ? current : null,
+      );
+    } catch (err) {
+      setSearchError((err as Error).message);
+    } finally {
+      setSearching(null);
+    }
+  };
 
   const handleContinue = async () => {
     if (!scanId || selectedCandidateId === null) {
@@ -141,7 +167,7 @@ export default function ReviewScanPage() {
         <PageHeader
           eyebrow="Scan Review"
           title={`Review scan ${scanId ?? '...'}`}
-          description="Inspect OCR, compare evidence, and confirm the best candidate into your private inventory."
+          description="Check the OCR text and compare catalog matches before you save."
           actions={
             <div className={actionRowClass}>
               <StatusPill label={scan ? formatScanStatus(scan.status) : 'Loading'} tone={statusTone} />
@@ -238,19 +264,59 @@ export default function ReviewScanPage() {
                   </aside>
 
                   <section className={cn(surfaceClass, 'p-5 sm:p-6')}>
+                    {scan.status === 'NEEDS_REVIEW' && scan.discovery ? (
+                      <div className="mb-6 grid gap-3 border-b border-[var(--border)] pb-6">
+                        <div className={actionRowClass}>
+                          <h2 className={surfaceTitleClass}>Find this card</h2>
+                          {scan.discovery.cardNumbers.map(number => <StatusPill key={number} label={'#' + number} />)}
+                          {scan.discovery.copyrightYear ? <StatusPill label={'© ' + scan.discovery.copyrightYear} /> : null}
+                        </div>
+                        {scan.discovery.providers.includes('tavily') ? (
+                          <form className="grid gap-2" onSubmit={(event) => { event.preventDefault(); void search('tavily'); }}>
+                            <label className={finePrintClass} htmlFor="search-card">
+                              Check the player, card number and year. Only this text goes to Tavily.
+                            </label>
+                            <div className="flex flex-col gap-2 sm:flex-row">
+                              <textarea id="search-card" className={cn(inputClass, 'field-sizing-content min-w-0 resize-y sm:flex-1')}
+                                rows={1} maxLength={160}
+                                value={query} placeholder="Player, card number or set"
+                                onChange={event => setQuery(event.target.value)} />
+                              <button className={secondaryButtonClass} type="submit" disabled={!!searching || !query.trim()}>
+                                {searching === 'tavily' ? 'Searching…' : 'Search web'}
+                              </button>
+                            </div>
+                          </form>
+                        ) : null}
+                        {scan.discovery.providers.includes('google_vision') ? (
+                          <div className={actionRowClass}>
+                            <button className={secondaryButtonClass} type="button" disabled={!!searching}
+                              onClick={() => void search('google_vision')}>
+                              {searching === 'google_vision' ? 'Searching…' : 'Search by image'}
+                            </button>
+                            <span className={finePrintClass}>Sends the front preview to Google Vision.</span>
+                          </div>
+                        ) : null}
+                        {!scan.discovery.providers.length ? (
+                          <p className={finePrintClass}>Online search is unavailable for this session.</p>
+                        ) : null}
+                        {searchError ? <p role="alert" className="text-sm text-[var(--danger)]">{searchError}</p> : null}
+                        {selectedCandidateId === null && scan.candidates.length > 0 ? (
+                          <p role="status" className={finePrintClass}>No clear match. Check the set and number before choosing a card.</p>
+                        ) : null}
+                      </div>
+                    ) : null}
                     <div className={sectionHeaderClass}>
                       <div>
                         <h2 className={surfaceTitleClass}>Candidates</h2>
                         <p className={cn(finePrintClass, 'mt-2')}>
-                          Pick the best match, then continue to the finalize step before the first
-                          save.
+                          Compare the set and number. You can correct the details before saving.
                         </p>
                       </div>
                       <button
                         className={primaryButtonClass}
                         type="button"
                         onClick={handleContinue}
-                        disabled={selectedCandidateId === null}
+                        disabled={selectedCandidateId === null || !!searching}
                       >
                         Continue to finalize
                       </button>
@@ -259,9 +325,11 @@ export default function ReviewScanPage() {
                     {scan.candidates.length > 0 ? (
                       <div className="mt-6 grid gap-4">
                         {scan.candidates.map((candidate) => {
-                          const previewImageUrl = toAbsoluteApiUrl(
-                            candidate.sourceHints?.find((hint) => hint.imageUrl)?.imageUrl ?? null,
-                          );
+                          const sources = candidate.sourceHints?.filter(h => h.source === 'web_lookup') ?? [];
+                          const webCount = sources.length;
+                          const searches = candidate.sourceHints?.filter(h => h.source !== 'web_lookup') ?? [];
+                          const sourceImage = toAbsoluteApiUrl(candidate.sourceHints?.find(hint => hint.imageUrl)?.imageUrl);
+                          const previewImageUrl = toAbsoluteApiUrl(candidate.catalogImageUrl) ?? sourceImage;
 
                           return (
                             <article
@@ -278,11 +346,19 @@ export default function ReviewScanPage() {
                                 <input
                                   className="h-5 w-5 accent-[var(--accent)]"
                                   type="radio"
+                                  aria-label={[candidate.name, formatCandidateSet(candidate), candidate.cardNumber].filter(Boolean).join(" ")}
                                   name="candidate"
                                   checked={selectedCandidateId === candidate.id}
-                                  onChange={() => setSelectedCandidateId(candidate.id)}
+                                  onChange={() => setManualId(candidate.id)}
                                 />
-                                <CardImage alt={`${candidate.name} preview`} src={previewImageUrl} />
+                                {previewImageUrl ? (
+                                  <CardImage alt={[candidate.name, 'preview'].join(' ')} src={previewImageUrl} fallbackSrc={sourceImage} />
+                                ) : candidate.diagnostics?.reference?.source === 'lookup_hint' ? (
+                                  <StatusPill label="Web result" tone="accent" />
+                                ) : null}
+                                {candidate.catalogImageUrl && !sourceImage ? (
+                                  <span className="text-center text-xs text-[var(--muted)]">Catalog photo</span>
+                                ) : null}
                               </div>
 
                               <div className="min-w-0">
@@ -324,20 +400,18 @@ export default function ReviewScanPage() {
                                 </div>
 
                                 <div className={cn(actionRowClass, 'mt-4')}>
-                                  <StatusPill label={`Match ${candidate.score.toFixed(3)}`} tone="accent" />
+                                  <StatusPill label={`Rank ${candidate.score.toFixed(3)}`} tone="accent" />
                                   <StatusPill
-                                    label={`Validation ${
+                                    label={`Text overlap ${
                                       candidate.validationScore?.toFixed(3) ?? 'n/a'
                                     }`}
                                   />
-                                  <StatusPill
-                                    label={`${candidate.sourceHints?.length ?? 0} evidence links`}
-                                  />
+                                  <StatusPill label={webCount === 1 ? '1 web source' : webCount + ' web sources'} />
                                 </div>
 
-                                {candidate.sourceHints?.length ? (
+                                {sources.length ? (
                                   <ul className="mt-4 grid gap-2 text-sm text-[var(--text-soft)]">
-                                    {candidate.sourceHints.map((hint) => (
+                                    {sources.map((hint) => (
                                       <li key={`${candidate.id}-${hint.source}-${hint.url}`}>
                                         <a
                                           className="underline decoration-[var(--border-strong)] underline-offset-4 hover:text-[var(--text)]"
@@ -355,6 +429,16 @@ export default function ReviewScanPage() {
                                     No source evidence attached to this candidate.
                                   </p>
                                 )}
+                                {searches.length ? (
+                                  <details className={cn(finePrintClass, 'mt-3')}>
+                                    <summary className="cursor-pointer">Search links</summary>
+                                    {searches.map(hint => (
+                                      <a key={hint.url} className="mt-2 block underline" href={hint.url} target="_blank" rel="noreferrer">
+                                        {hint.title}
+                                      </a>
+                                    ))}
+                                  </details>
+                                ) : null}
                               </div>
                             </article>
                           );

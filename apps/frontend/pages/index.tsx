@@ -1,6 +1,7 @@
 import Head from 'next/head';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { ScanAction } from '../components/ScanAction';
 import { AppShell } from '../components/AppShell';
 import { StatusPill } from '../components/StatusPill';
 import {
@@ -11,7 +12,6 @@ import {
   finePrintClass,
   ghostButtonClass,
   pageStackClass,
-  primaryButtonClass,
   secondaryButtonClass,
   sectionHeaderClass,
   softSurfaceClass,
@@ -52,7 +52,7 @@ export default function Home() {
   const healthTone = health === 'up' ? 'success' : health === 'down' ? 'danger' : 'neutral';
   const accountLabel = loading
     ? 'Loading session'
-    : authenticated && user
+    : user?.isDemo ? 'Shared demo binder' : authenticated && user
       ? `Signed in as ${user.username}`
       : 'Browsing demo inventory';
 
@@ -88,9 +88,7 @@ export default function Home() {
               </div>
 
               <div className={actionRowClass}>
-                <Link className={primaryButtonClass} href={authenticated ? '/scan' : '/login'}>
-                  {authenticated ? 'Start a scan' : 'Log in to scan'}
-                </Link>
+                <ScanAction />
                 <Link className={secondaryButtonClass} href="/binder">
                   Open inventory
                 </Link>
@@ -155,7 +153,9 @@ export default function Home() {
             <section className={cn(softSurfaceClass, 'p-7 sm:p-8')}>
               <h2 className={surfaceTitleClass}>Current mode</h2>
               <p className={cn(surfaceCopyClass, 'mt-3')}>
-                {authenticated && user
+                {user?.isDemo
+                  ? 'Saved demo scans and notes are visible in the guest binder.'
+                  : authenticated && user
                   ? `You are working in your private collector profile as ${user.username}.`
                   : 'You are viewing the seeded demo inventory. Log in or sign up to create your own profile and collection.'}
               </p>
@@ -189,7 +189,7 @@ export default function Home() {
             {[
               {
                 title: 'Private actions',
-                copy: 'Scan uploads, confirmations, CSV import, and card edits now require a signed-in collector.',
+                copy: 'Sign in with a personal account to keep scans private, import CSV files and edit cards.',
               },
               {
                 title: 'Demo continuity',

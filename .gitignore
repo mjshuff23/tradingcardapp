@@ -46,3 +46,6 @@ apps/backend/src/generated/
 .vscode/
 .idea/
 .openmcp/
+.demo/
+**/tcdb-browser-profile/
+**/tcdb-storage-state.json

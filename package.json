@@ -2,10 +2,10 @@
   "name": "trading-card-app",
   "version": "0.1.0",
   "private": true,
-  "packageManager": "npm@11.5.2",
+  "packageManager": "npm@11.16.0",
   "engines": {
-    "node": ">=22 <23",
-    "npm": ">=10 <12"
+    "node": ">=24.18 <25",
+    "npm": ">=11.16 <12"
   },
   "description": "",
   "scripts": {
@@ -31,29 +31,38 @@
     "start": "turbo run start",
     "test:backend": "npm run test -w apps/backend",
     "lint": "turbo run lint",
-    "typecheck": "turbo run typecheck"
+    "typecheck": "turbo run typecheck",
+    "verify": "npm run test:backend && npm run typecheck -- --force && npm run lint -- --force && npm run build -- --force",
+    "audit:config": "node scripts/fixture.cjs",
+    "audit:deps": "node scripts/dependencies.cjs",
+    "verify:integration": "node --test scripts/offline.test.cjs && node scripts/catalog-check.cjs storage && node scripts/catalog-check.cjs transactions && node scripts/browser.cjs api",
+    "verify:e2e": "node scripts/browser.cjs browser",
+    "verify:performance": "node scripts/catalog-check.cjs bench",
+    "demo:fetch-spx": "node scripts/fetch-spx.cjs",
+    "demo:init": "node scripts/demo-init.cjs",
+    "demo:start": "node scripts/demo.cjs start",
+    "demo:online": "node scripts/demo.cjs online",
+    "demo:stop": "node scripts/demo.cjs stop",
+    "verify:full": "npm run demo:stop && npm ci --no-audit --no-fund && playwright install chromium --only-shell && npm run verify && npm run demo:start && npm run audit:config && npm run verify:performance && npm run verify:integration && npm run verify:e2e && npm run audit:deps"
   },
   "workspaces": [
     "apps/*"
   ],
   "dependencies": {
-    "@prisma/client": "7.6.0"
-  },
-  "overrides": {
-    "@eslint/eslintrc": {
-      "ajv": "6.12.6"
-    },
-    "lodash": "4.18.1",
-    "path-to-regexp": "8.4.2",
-    "picomatch": "4.0.4"
+    "@prisma/client": "7.10.1"
   },
   "devDependencies": {
-    "prisma": "7.7.0",
+    "prisma": "7.10.1",
     "turbo": "^2.0.0",
-    "eslint": "8.57.1",
-    "@typescript-eslint/eslint-plugin": "8.58.1",
-    "@typescript-eslint/parser": "8.58.1",
-    "eslint-config-prettier": "9.1.2",
-    "eslint-plugin-prettier": "5.5.5"
+    "eslint": "^9.39.0",
+    "playwright": "1.66.1"
+  },
+  "overrides": {
+    "@prisma/config@7.10.1": {
+      "effect": "3.22.6"
+    },
+    "prisma@7.10.1": {
+      "mysql2": "3.27.0"
+    }
   }
 }

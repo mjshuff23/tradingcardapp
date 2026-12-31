@@ -1,0 +1,12 @@
+FROM node:24.18.0-bookworm
+WORKDIR /app
+COPY --chown=node:node package.json package-lock.json ./
+COPY --chown=node:node apps/backend/package.json apps/backend/package.json
+COPY --chown=node:node apps/frontend/package.json apps/frontend/package.json
+RUN npm install -g npm@11.16.0 && npm ci --workspace=apps/backend --include=dev --no-audit --no-fund
+COPY --chown=node:node apps/backend/ apps/backend/
+RUN chown node:node apps/backend
+USER node
+RUN DATABASE_URL=postgresql://localhost/unused npm run build --workspace=backend
+ENV NODE_ENV=production
+CMD ["npm","run","start:prod","--workspace=backend"]

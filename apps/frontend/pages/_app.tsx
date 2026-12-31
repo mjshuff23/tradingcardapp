@@ -1,3 +1,5 @@
+import '@fontsource-variable/manrope';
+import '@fontsource-variable/space-grotesk';
 import type { AppProps } from 'next/app';
 import { AuthProvider } from '../lib/auth-context';
 import { ThemeProvider } from '../lib/theme-context';

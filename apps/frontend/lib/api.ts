@@ -28,6 +28,7 @@ export type CardSortBy =
   | 'updatedAt';
 
 export type AuthUser = {
+  isDemo: boolean;
   id: string;
   username: string;
   email: string;
@@ -35,6 +36,7 @@ export type AuthUser = {
 };
 
 export type AuthSession = {
+  demoLoginAvailable?: boolean;
   authenticated: boolean;
   user: AuthUser | null;
 };
@@ -49,6 +51,11 @@ export type ValidationHint = {
 };
 
 export type ScanCandidate = {
+  diagnostics?: {
+    reference?: { source: string };
+    ranking?: { numberBonus: number; setBonus: number };
+  };
+  catalogImageUrl?: string | null;
   id: number;
   name: string;
   set: string | null;
@@ -67,7 +74,15 @@ export type ScanCandidate = {
   chosen: boolean;
 };
 
+export type DiscoveryProvider = 'tavily' | 'google_vision';
+
 export type ScanResponse = {
+  discovery?: {
+    providers: DiscoveryProvider[];
+    query: string;
+    cardNumbers: string[];
+    copyrightYear?: number;
+  };
   id: number;
   status: ScanStatus;
   sourceFilename: string | null;
@@ -391,6 +406,10 @@ export async function login(payload: {
   }));
 }
 
+export async function loginDemo() {
+  return normalizeSession(await request<AuthSession>('/auth/demo', { method: 'POST' }));
+}
+
 export async function logout(): Promise<AuthSession> {
   return normalizeSession(await request<AuthSession>('/auth/logout', {
     method: 'POST',
@@ -415,6 +434,14 @@ export async function uploadScan(input: {
 
 export async function getScan(scanId: number): Promise<ScanResponse> {
   return normalizeScan(await request<ScanResponse>(`/scans/${scanId}`));
+}
+
+export async function discoverScan(scanId: number, provider: DiscoveryProvider, query: string) {
+  return normalizeScan(await request<ScanResponse>('/scans/' + scanId + '/discover', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(provider === 'tavily' ? { provider, query } : { provider }),
+  }));
 }
 
 export async function confirmScan(
@@ -479,6 +506,8 @@ export async function getCardTaxonomy(): Promise<CardTaxonomy> {
 }
 
 export async function listCards(params: {
+  page?: number;
+  pageSize?: number;
   q?: string;
   collectionStatus?: CollectionStatus | 'ALL';
   queryMode?: CardQueryMode;
@@ -493,6 +522,12 @@ export async function listCards(params: {
 
   if (params.collectionStatus && params.collectionStatus !== 'ALL') {
     searchParams.set('collectionStatus', params.collectionStatus);
+  }
+
+  if (params.page) searchParams.set('page', String(params.page));
+
+  if (params.pageSize) {
+    searchParams.set('pageSize', String(params.pageSize));
   }
 
   if (params.queryMode) {
@@ -510,6 +545,7 @@ export async function listCards(params: {
   const suffix = searchParams.toString();
   const response = await request<{
     items: CardListItem[];
+    summary: { owned: number; wanted: number; tradeOrSale: number };
     pagination: {
       page: number;
       pageSize: number;

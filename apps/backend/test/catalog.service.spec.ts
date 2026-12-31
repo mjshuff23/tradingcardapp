@@ -281,6 +281,63 @@ describe("CatalogService", () => {
     };
   }
 
+  it("hides remote photo routes offline and still serves stored images", async () => {
+    jest.replaceProperty(process, "env", {
+      ...process.env,
+      LOCAL_ONLY: "true",
+    });
+    try {
+      const remote = "https://example.org/card.jpg";
+      const row = {
+        id: 5,
+        userId,
+        imageUrl: remote,
+        backImageKey: remote,
+        frontImageKey: null as string | null,
+        cardDefinition: {
+          ...cardDefinition,
+          canonicalImageUrl: remote,
+          canonicalThumbnailImageKey: null as string | null,
+        },
+      };
+      const readCardImage = jest
+        .fn()
+        .mockResolvedValue({ buffer: Buffer.from("local") });
+      const readCanonicalCardImage = jest
+        .fn()
+        .mockResolvedValue({ buffer: Buffer.from("canonical") });
+      const service = new CatalogService(
+        {
+          userCard: { findFirst: async () => row },
+          userWishlist: { findFirst: async () => null },
+        } as never,
+        { readCardImage, readCanonicalCardImage } as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      );
+      expect(await service.getCard(row.id, userId)).toMatchObject({
+        imageUrl: null,
+        backImageUrl: null,
+        canonicalImageUrl: null,
+      });
+      for (const side of ["primary", "canonical", "back"] as const)
+        await expect(
+          service.getCardImageByKind(row.id, userId, side),
+        ).rejects.toMatchObject({ status: 404 });
+      row.frontImageKey = "local/front";
+      row.backImageKey = "local/back";
+      row.cardDefinition.canonicalThumbnailImageKey = "local/thumb";
+      for (const side of ["primary", "canonical", "back"] as const)
+        await service.getCardImageByKind(row.id, userId, side);
+      expect(readCardImage).toHaveBeenCalledWith("local/front");
+      expect(readCardImage).toHaveBeenCalledWith("local/back");
+      expect(readCanonicalCardImage).toHaveBeenCalledWith("local/thumb");
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+
   it("moves a wishlist card to owned while preserving the public id", async () => {
     const { service, state } = createServiceWithWantedRow();
 
@@ -314,7 +371,7 @@ describe("CatalogService", () => {
     });
   });
 
-  it("keeps empty sort values last for both ascending and descending inventory sorts", async () => {
+  function createListService(wishlist: UserWishlistRow[] = []) {
     const createdAt = new Date("2026-04-08T12:00:00Z");
     const updatedAt = new Date("2026-04-08T12:05:00Z");
     const prisma = {
@@ -332,8 +389,8 @@ describe("CatalogService", () => {
             thumbnailImageKey: null,
             frontImageKey: null,
             backImageKey: null,
-            isForTrade: false,
-            isForSale: false,
+            isForTrade: true,
+            isForSale: true,
             askingPriceCents: null,
             notes: null,
             gradeEstimate: "BGS 9",
@@ -373,11 +430,11 @@ describe("CatalogService", () => {
         ]),
       },
       userWishlist: {
-        findMany: jest.fn(async () => []),
+        findMany: jest.fn(async () => wishlist),
       },
     };
 
-    const service = new CatalogService(
+    return new CatalogService(
       prisma as never,
       {} as never,
       {} as never,
@@ -396,7 +453,34 @@ describe("CatalogService", () => {
       } as never,
       {} as never,
     );
+  }
 
+  it.each([
+    [undefined, { owned: 2, wanted: 1, tradeOrSale: 1 }],
+    [CollectionStatus.OWNED, { owned: 2, wanted: 0, tradeOrSale: 1 }],
+    [CollectionStatus.WANTED, { owned: 0, wanted: 1, tradeOrSale: 0 }],
+  ] as const)(
+    "summarizes all matching cards before pagination for status %s",
+    async (collectionStatus, summary) => {
+      const { state } = createServiceWithWantedRow();
+      const service = createListService([state.userWishlist!]);
+      const result = await service.listCards({
+        userId,
+        collectionStatus,
+        pageSize: 1,
+      });
+
+      expect(result.summary).toEqual(summary);
+      expect(result.pagination.total).toBe(summary.owned + summary.wanted);
+      expect(result.items).toHaveLength(1);
+      if (collectionStatus) {
+        expect(result.items[0].collectionStatus).toBe(collectionStatus);
+      }
+    },
+  );
+
+  it("keeps empty sort values last for both ascending and descending inventory sorts", async () => {
+    const service = createListService();
     const ascending = await service.listCards({
       userId,
       sortBy: CardSortBy.GRADE_ESTIMATE,

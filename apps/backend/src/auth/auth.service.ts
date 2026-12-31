@@ -1,3 +1,4 @@
+import { hostedDemoOrigin, isLocalOnly } from "../common/runtime";
 import {
   ConflictException,
   Injectable,
@@ -23,6 +24,26 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly storageService: StorageService,
   ) {}
+
+  demoLoginAvailable() {
+    if (hostedDemoOrigin()) return true;
+    return (
+      isLocalOnly() &&
+      process.env.HOST === "127.0.0.1" &&
+      /^tca_demo_[a-z0-9]+:backend$/.test(process.env.TCA_INSTANCE ?? "") &&
+      process.env.DATABASE_URL?.endsWith("@127.0.0.1:5433/tca_demo") === true
+    );
+  }
+
+  async demoLogin(origin: string | undefined) {
+    if (
+      !this.demoLoginAvailable() ||
+      origin !== (hostedDemoOrigin() ?? "http://localhost:3000")
+    ) {
+      throw new NotFoundException("Local demo unavailable.");
+    }
+    return this.ensureDemoUser();
+  }
 
   async signup(dto: SignupDto) {
     const existing = await this.prisma.user.findFirst({
@@ -52,7 +73,7 @@ export class AuthService {
       where: { email: dto.email },
     });
 
-    if (!user) {
+    if (!user || user.id === DEFAULT_LOCAL_USER.id) {
       throw new UnauthorizedException("Invalid email or password.");
     }
 
@@ -93,12 +114,18 @@ export class AuthService {
     }
 
     if (session.expiresAt.getTime() <= Date.now()) {
-      await this.prisma.session.delete({
+      await this.prisma.session.deleteMany({
         where: { sessionToken },
       });
       return null;
     }
 
+    if (
+      session.user.id === DEFAULT_LOCAL_USER.id &&
+      !this.demoLoginAvailable()
+    ) {
+      return null;
+    }
     return session.user;
   }
 
@@ -126,6 +153,7 @@ export class AuthService {
   toAuthUserDto(user: User): AuthUserDto {
     return {
       id: user.id,
+      isDemo: user.id === DEFAULT_LOCAL_USER.id,
       username: user.username,
       email: user.email,
       pfpUrl: this.resolveProfileImageUrl(user),
@@ -232,7 +260,7 @@ export class AuthService {
     }
 
     if (user.pfpUrl && isHttpUrl(user.pfpUrl)) {
-      return user.pfpUrl;
+      return isLocalOnly() ? null : user.pfpUrl;
     }
 
     if (user.pfpUrl) {
@@ -243,6 +271,7 @@ export class AuthService {
   }
 
   private async fetchExternalImage(url: string) {
+    if (isLocalOnly()) throw new NotFoundException("Remote images disabled.");
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 5000);
 

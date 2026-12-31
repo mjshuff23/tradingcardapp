@@ -1,3 +1,4 @@
+import { uploadLimits } from "../common/upload";
 import {
   Controller,
   Post,
@@ -43,7 +44,7 @@ export class ImportController {
   })
   @ApiOkResponse({ type: ImportCsvResponseDto })
   @ApiUnauthorizedResponse({ description: "Sign in required." })
-  @UseInterceptors(FileInterceptor("file"))
+  @UseInterceptors(FileInterceptor("file", { limits: uploadLimits() }))
   async importCsv(
     @UploadedFile() file: UploadedFileType,
     @CurrentUser() user: User,

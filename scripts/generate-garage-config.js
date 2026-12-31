@@ -61,5 +61,22 @@ if (missing.size > 0) {
   process.exit(1);
 }
 
-fs.writeFileSync(outputPath, rendered);
-console.log(`Wrote ${outputPath}`);
+// Replacing the file invalidates Docker Desktop's WSL bind mount on restart.
+// Reuse only a regular, private file with the exact requested contents.
+const existing = fs.lstatSync(outputPath, { throwIfNoEntry: false });
+const reusable =
+  existing?.isFile() &&
+  (process.platform === 'win32' ||
+    (existing.uid === process.getuid() && (existing.mode & 0o777) === 0o600)) &&
+  fs.readFileSync(outputPath, 'utf8') === rendered;
+
+if (!reusable) {
+  const temporary = outputPath + '.' + require('node:crypto').randomUUID();
+  try {
+    fs.writeFileSync(temporary, rendered, { flag: 'wx', mode: 0o600 });
+    fs.renameSync(temporary, outputPath);
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
+  console.log(`Wrote ${outputPath}`);
+}

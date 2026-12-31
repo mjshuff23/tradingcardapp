@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import { Prisma } from "../prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import {
   CatalogDraftInput,
@@ -10,20 +11,27 @@ import {
 export class CatalogIndexService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async upsertCatalogNodes(input: CatalogDraftInput) {
+  async upsertCatalogNodes(
+    input: CatalogDraftInput,
+    db: Pick<Prisma.TransactionClient, "cardDefinition" | "cardSet"> = this
+      .prisma,
+    options: { preserveExisting?: boolean } = {},
+  ) {
     const draft = deriveCatalogDraft(input);
 
     const cardSet = draft.normalizedSetKey
-      ? await this.prisma.cardSet.upsert({
+      ? await db.cardSet.upsert({
           where: { normalizedSetKey: draft.normalizedSetKey },
-          update: {
-            brand: draft.brand ?? undefined,
-            setName: draft.setName ?? undefined,
-            yearManufactured: draft.yearManufactured ?? undefined,
-            sport: draft.sport ?? undefined,
-            season: draft.season ?? undefined,
-            metadata: undefined,
-          },
+          update: options.preserveExisting
+            ? {}
+            : {
+                brand: draft.brand ?? undefined,
+                setName: draft.setName ?? undefined,
+                yearManufactured: draft.yearManufactured ?? undefined,
+                sport: draft.sport ?? undefined,
+                season: draft.season ?? undefined,
+                metadata: undefined,
+              },
           create: {
             normalizedSetKey: draft.normalizedSetKey,
             brand: draft.brand,
@@ -35,25 +43,27 @@ export class CatalogIndexService {
         })
       : null;
 
-    const definition = await this.prisma.cardDefinition.upsert({
+    const definition = await db.cardDefinition.upsert({
       where: { normalizedCardKey: draft.normalizedCardKey },
-      update: {
-        cardSetId: cardSet?.id ?? undefined,
-        cardNumber: draft.cardNumber ?? undefined,
-        name: input.name,
-        player: draft.player ?? undefined,
-        variant: draft.variant ?? undefined,
-        legacySetText: normalizeNullableText(input.set) ?? undefined,
-        category: draft.category ?? undefined,
-        subcategory: draft.subcategory ?? undefined,
-        hasAutographVariant: draft.hasAutographVariant,
-        originalOrReprint: draft.originalOrReprint ?? undefined,
-        parallelOrVariety: draft.parallelOrVariety ?? undefined,
-        setType: draft.setType ?? undefined,
-        insertSetName: draft.insertSetName ?? undefined,
-        cardType: draft.cardType ?? undefined,
-        isVintage: draft.isVintage,
-      },
+      update: options.preserveExisting
+        ? {}
+        : {
+            cardSetId: cardSet?.id ?? undefined,
+            cardNumber: draft.cardNumber ?? undefined,
+            name: input.name,
+            player: draft.player ?? undefined,
+            variant: draft.variant ?? undefined,
+            legacySetText: normalizeNullableText(input.set) ?? undefined,
+            category: draft.category ?? undefined,
+            subcategory: draft.subcategory ?? undefined,
+            hasAutographVariant: draft.hasAutographVariant,
+            originalOrReprint: draft.originalOrReprint ?? undefined,
+            parallelOrVariety: draft.parallelOrVariety ?? undefined,
+            setType: draft.setType ?? undefined,
+            insertSetName: draft.insertSetName ?? undefined,
+            cardType: draft.cardType ?? undefined,
+            isVintage: draft.isVintage,
+          },
       create: {
         normalizedCardKey: draft.normalizedCardKey,
         cardSetId: cardSet?.id ?? null,

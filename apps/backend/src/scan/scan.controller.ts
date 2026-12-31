@@ -1,11 +1,14 @@
+import { uploadLimits } from "../common/upload";
 import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Param,
   ParseIntPipe,
   Post,
   Query,
+  Req,
   Res,
   UploadedFiles,
   UseGuards,
@@ -16,6 +19,7 @@ import {
   ApiBadRequestResponse,
   ApiBody,
   ApiConsumes,
+  ApiConflictResponse,
   ApiCookieAuth,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -24,10 +28,13 @@ import {
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
 import { Response } from "express";
+import type { AuthenticatedRequest } from "../auth/authenticated-request.type";
+import { HostedScanGuard } from "./hosted-scan.guard";
 import { CurrentUser } from "../auth/current-user.decorator";
-import { RequireSessionGuard } from "../auth/require-session.guard";
+import { AllowDemo, RequireSessionGuard } from "../auth/require-session.guard";
 import { UploadedFileFields } from "../common/uploaded-file.type";
 import { User } from "../prisma/client";
+import { DiscoverScanDto } from "./dto/discover-scan.dto";
 import { ConfirmScanDto } from "./dto/confirm-scan.dto";
 import {
   EnrichScanCandidateRequestDto,
@@ -43,7 +50,8 @@ import { ScanService } from "./scan.service";
 
 @ApiTags("Scans")
 @ApiCookieAuth()
-@UseGuards(RequireSessionGuard)
+@UseGuards(RequireSessionGuard, HostedScanGuard)
+@AllowDemo(true)
 @Controller("scans")
 export class ScanController {
   constructor(
@@ -68,17 +76,22 @@ export class ScanController {
   @ApiBadRequestResponse({ description: "Front image file is required." })
   @ApiUnauthorizedResponse({ description: "Sign in required." })
   @UseInterceptors(
-    FileFieldsInterceptor([
-      { name: "image", maxCount: 1 },
-      { name: "backImage", maxCount: 1 },
-    ]),
+    FileFieldsInterceptor(
+      [
+        { name: "image", maxCount: 1 },
+        { name: "backImage", maxCount: 1 },
+      ],
+      { limits: uploadLimits(2) },
+    ),
   )
   async createScan(
+    @Req() request: AuthenticatedRequest,
     @UploadedFiles() files: UploadedFileFields,
     @CurrentUser() user: User,
   ) {
     return this.scanService.createScan({
       userId: user.id,
+      demoSessionId: request.demoSessionId,
       frontFile: files.image?.[0],
       backFile: files.backImage?.[0],
     });
@@ -93,6 +106,18 @@ export class ScanController {
     @CurrentUser() user: User,
   ) {
     return this.scanService.getScan(scanId, user.id);
+  }
+
+  @Post(":scanId/discover")
+  @HttpCode(200)
+  @ApiOperation({ summary: "Search for new candidates for a pending scan" })
+  @ApiOkResponse({ type: ScanResponseDto })
+  async discover(
+    @Param("scanId", ParseIntPipe) scanId: number,
+    @CurrentUser() user: User,
+    @Body() dto: DiscoverScanDto,
+  ) {
+    return this.scanService.discover(scanId, user.id, dto);
   }
 
   @Get(":scanId/image/:side")
@@ -112,6 +137,27 @@ export class ScanController {
 
     const image = await this.scanService.getScanImage(scanId, user.id, side);
     res.setHeader("Content-Type", image.contentType);
+    res.send(image.buffer);
+  }
+
+  @Get(":scanId/candidates/:candidateId/catalog-image")
+  @ApiOperation({
+    summary: "Get the shared catalog thumbnail for a scan match",
+  })
+  @ApiNotFoundResponse({ description: "Catalog image or match not found." })
+  async getCatalogImage(
+    @Param("scanId", ParseIntPipe) scanId: number,
+    @Param("candidateId", ParseIntPipe) candidateId: number,
+    @CurrentUser() user: User,
+    @Res() res: Response,
+  ) {
+    const image = await this.scanService.getCatalogImage(
+      scanId,
+      candidateId,
+      user.id,
+    );
+    res.setHeader("Content-Type", image.contentType);
+    res.setHeader("Cache-Control", "private, no-store");
     res.send(image.buffer);
   }
 
@@ -137,7 +183,7 @@ export class ScanController {
       hintUrl ?? "",
     );
     res.setHeader("Content-Type", image.contentType);
-    res.setHeader("Cache-Control", "public, max-age=43200");
+    res.setHeader("Cache-Control", "private, no-store");
     res.send(image.buffer);
   }
 
@@ -165,6 +211,7 @@ export class ScanController {
   @Post(":scanId/confirm")
   @ApiOperation({ summary: "Confirm selected scan candidate and save card" })
   @ApiOkResponse({ type: ConfirmScanResponseDto })
+  @ApiConflictResponse({ description: "Scan is no longer awaiting review." })
   @ApiBadRequestResponse({ description: "Invalid confirmation payload." })
   @ApiNotFoundResponse({ description: "Scan not found." })
   async confirmScan(

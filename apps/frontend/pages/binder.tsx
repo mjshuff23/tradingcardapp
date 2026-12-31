@@ -1,7 +1,9 @@
 import Head from 'next/head';
 import Link from 'next/link';
-import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { ScanAction } from '../components/ScanAction';
 import { AppShell } from '../components/AppShell';
+import { CardOrigin } from '../components/CardOrigin';
 import { CardImage } from '../components/CardImage';
 import { PageHeader } from '../components/PageHeader';
 import { StatusPill } from '../components/StatusPill';
@@ -21,17 +23,14 @@ import {
   cn,
   fieldLabelClass,
   finePrintClass,
-  ghostButtonClass,
   hiddenFileInputClass,
   inputClass,
   messageClass,
   pageStackClass,
-  primaryButtonClass,
   secondaryButtonClass,
   sectionHeaderClass,
   softSurfaceClass,
   surfaceClass,
-  surfaceCopyClass,
   surfaceTitleClass,
   tableScrollClass,
   tableWrapClass,
@@ -365,16 +364,26 @@ function readBinderPreferences(key: string | null): BinderPreferences | null {
 
 export default function BinderPage() {
   const { authenticated, loading, user } = useAuth();
-  const [queryState, setQueryState] = useState<BinderQueryState>({
+  const preferenceKey = loading ? null : `binder-table-preferences:${authenticated && user ? user.id : 'demo'}`;
+  return <Binder key={preferenceKey} preferenceKey={preferenceKey} />;
+}
+
+function Binder({ preferenceKey }: { preferenceKey: string | null }) {
+  const { authenticated: signedIn, loading, user } = useAuth();
+  const personalBinder = signedIn && !user?.isDemo;
+  const [stored] = useState(() => preferenceKey ? readBinderPreferences(preferenceKey) : null);
+  const [initialQuery] = useState<BinderQueryState>({
     q: '',
     queryMode: 'text',
     filter: 'ALL',
-    sortBy: 'updatedAt',
-    sortDirection: 'desc',
+    sortBy: stored?.sortBy ?? (personalBinder ? 'updatedAt' : 'cardNumber'),
+    sortDirection: stored?.sortDirection ?? (personalBinder ? 'desc' : 'asc'),
   });
-  const [visibleColumns, setVisibleColumns] = useState<ColumnKey[]>(DEFAULT_VISIBLE_COLUMNS);
+  const [queryState, setQueryState] = useState(initialQuery);
+  const [visibleColumns, setVisibleColumns] = useState(() => sanitizeVisibleColumns(stored?.visibleColumns));
+  const [showPhotos, setShowPhotos] = useState(!personalBinder);
   const [cards, setCards] = useState<CardListItem[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(Boolean(preferenceKey));
   const [error, setError] = useState<string | null>(null);
   const [csvBusy, setCsvBusy] = useState(false);
   const [csvMessage, setCsvMessage] = useState<string | null>(null);
@@ -382,15 +391,7 @@ export default function BinderPage() {
   const [columnPickerOpen, setColumnPickerOpen] = useState(false);
   const pickerRef = useRef<HTMLDivElement | null>(null);
 
-  const preferenceKey = !loading
-    ? `binder-table-preferences:${authenticated && user ? user.id : 'demo'}`
-    : null;
-
-  const ownedCount = cards.filter((card) => card.collectionStatus === 'OWNED').length;
-  const wantedCount = cards.filter((card) => card.collectionStatus === 'WANTED').length;
-  const tradeOrSaleCount = cards.filter(
-    (card) => card.record.isForSale || card.record.isForTrade,
-  ).length;
+  const [summary, setSummary] = useState({ owned: 0, wanted: 0, tradeOrSale: 0 });
 
   const persistPreferences = (
     nextState: Pick<BinderQueryState, 'sortBy' | 'sortDirection'>,
@@ -408,25 +409,37 @@ export default function BinderPage() {
     window.localStorage.setItem(preferenceKey, JSON.stringify(payload));
   };
 
-  const loadCards = async (nextState: BinderQueryState) => {
+  const [page, setPage] = useState(1);
+  const [appliedQuery, setAppliedQuery] = useState(initialQuery);
+  const requestId = useRef(0);
+
+  const fetchCards = useCallback((nextState: BinderQueryState, targetPage = 1) => {
+    const id = ++requestId.current;
+    return listCards({
+      page: targetPage,
+      pageSize: 100,
+      q: nextState.q || undefined,
+      collectionStatus: nextState.filter,
+      queryMode: nextState.queryMode,
+      sortBy: nextState.sortBy,
+      sortDirection: nextState.sortDirection,
+    })
+      .then((response) => {
+        if (requestId.current !== id) return;
+        setAppliedQuery(nextState);
+        setPage(response.pagination.page);
+        setCards(response.items);
+        setTotal(response.pagination.total);
+        setSummary(response.summary);
+      })
+      .catch((fetchError: Error) => { if (requestId.current === id) setError(fetchError.message); })
+      .finally(() => { if (requestId.current === id) setBusy(false); });
+  }, []);
+
+  const loadCards = (nextState: BinderQueryState) => {
     setBusy(true);
     setError(null);
-
-    try {
-      const response = await listCards({
-        q: nextState.q || undefined,
-        collectionStatus: nextState.filter,
-        queryMode: nextState.queryMode,
-        sortBy: nextState.sortBy,
-        sortDirection: nextState.sortDirection,
-      });
-      setCards(response.items);
-      setTotal(response.pagination.total);
-    } catch (fetchError) {
-      setError((fetchError as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    return fetchCards(nextState);
   };
 
   useEffect(() => {
@@ -434,19 +447,8 @@ export default function BinderPage() {
       return;
     }
 
-    const stored = readBinderPreferences(preferenceKey);
-    const nextState: BinderQueryState = {
-      q: '',
-      queryMode: 'text',
-      filter: 'ALL',
-      sortBy: stored?.sortBy ?? 'updatedAt',
-      sortDirection: stored?.sortDirection ?? 'desc',
-    };
-    const nextColumns = sanitizeVisibleColumns(stored?.visibleColumns);
-    setVisibleColumns(nextColumns);
-    setQueryState(nextState);
-    void loadCards(nextState);
-  }, [loading, preferenceKey]);
+    void fetchCards(initialQuery);
+  }, [loading, preferenceKey, initialQuery, fetchCards]);
 
   useEffect(() => {
     if (!columnPickerOpen) {
@@ -534,7 +536,7 @@ export default function BinderPage() {
     persistPreferences(queryState, sanitized);
   };
 
-  const columns: BinderColumn[] = useMemo(() => {
+  const buildColumns = (): BinderColumn[] => {
     const metricCell = (value: ReactNode, secondary?: ReactNode) => (
       <div className="flex min-w-[120px] flex-col gap-1">
         <span className="text-sm font-medium text-[var(--text)]">{value}</span>
@@ -549,7 +551,7 @@ export default function BinderPage() {
         key: 'image',
         label: 'Image',
         render: (card) => (
-          <div className="w-20 min-w-[5rem]">
+          <div className="mx-auto w-20 min-w-[5rem]">
             <CardImage alt={`${card.title} thumbnail`} src={card.imageUrl} />
           </div>
         ),
@@ -570,6 +572,7 @@ export default function BinderPage() {
             <p className="mt-2 text-sm leading-6 text-[var(--text-soft)]">
               {buildInventoryFacts(card).join(' · ') || 'Catalog metadata still filling in.'}
             </p>
+            <CardOrigin card={card} />
             {card.record.notes ? (
               <p className="mt-2 text-xs leading-5 text-[var(--muted)]">{card.record.notes}</p>
             ) : null}
@@ -745,7 +748,7 @@ export default function BinderPage() {
             className="inline-flex items-center rounded-full border border-[var(--border)] px-4 py-2 text-sm font-medium text-[var(--text-soft)] hover:border-[var(--border-strong)] hover:text-[var(--text)]"
             href={`/cards/${card.id}`}
           >
-            {authenticated ? 'Open editor' : 'View detail'}
+            {personalBinder ? 'Open editor' : 'View detail'}
           </Link>
         ),
       },
@@ -804,7 +807,8 @@ export default function BinderPage() {
         render: (card) => metricCell(card.record.isAutographed ? 'Yes' : 'No'),
       },
     ];
-  }, [authenticated, queryState, visibleColumns]);
+  };
+  const columns = buildColumns();
 
   const visibleColumnConfig = columns.filter((column) => visibleColumns.includes(column.key));
 
@@ -833,6 +837,93 @@ export default function BinderPage() {
     );
   };
 
+  const set = cards[0]?.definition.cardSet;
+  const setTitle = set && cards.every((card) => card.definition.cardSet?.id === set.id)
+    ? [set.yearManufactured, set.brand, set.setName].filter(Boolean).join(' ')
+    : null;
+
+  const changePage = (next: number) => {
+    setBusy(true);
+    setError(null);
+    void fetchCards(appliedQuery, next).then(() => window.scrollTo(0, 0));
+  };
+  const pagination = total > 100 ? (
+    <nav aria-label="Binder pages" className="flex items-center justify-center gap-3 py-4">
+      <button className={secondaryButtonClass} disabled={busy || page <= 1} onClick={() => changePage(page - 1)}>Previous</button>
+      <span aria-live="polite">Page {page} of {Math.ceil(total / 100)}</span>
+      <button className={secondaryButtonClass} disabled={busy || page * 100 >= total} onClick={() => changePage(page + 1)}>Next</button>
+    </nav>
+  ) : null;
+
+  if (showPhotos) {
+    return (
+      <AppShell>
+        <Head>
+          <title>Binder | Trading Card App</title>
+        </Head>
+        <div className={pageStackClass}>
+          <div className={cn(sectionHeaderClass, 'sm:items-center')}>
+            <div>
+              <p className="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-[var(--accent-strong)]">
+                {personalBinder ? 'My binder' : 'Demo binder'} · {total} {total === 1 ? 'card' : 'cards'}
+              </p>
+              <h1 className="text-3xl font-semibold tracking-[-0.05em] text-[var(--text)] [font-family:var(--font-display)] sm:text-5xl">
+                {setTitle || 'Card gallery'}
+              </h1>
+            </div>
+            <div className={actionRowClass}>
+              <button className={secondaryButtonClass} type="button" onClick={() => setShowPhotos(false)}>
+                Inventory view
+              </button>
+              <ScanAction />
+            </div>
+          </div>
+          <form className="flex items-center gap-3" onSubmit={handleSearch}>
+            <input
+              aria-label="Search binder"
+              className={cn(inputClass, 'min-w-0')}
+              id="binder-search"
+              placeholder="Player, set or card number"
+              type="search"
+              value={queryState.q}
+              onChange={(event) => setQueryState({ ...queryState, q: event.target.value })}
+            />
+            <button className={secondaryButtonClass} type="submit" disabled={busy}>
+              {busy ? 'Loading…' : 'Search'}
+            </button>
+          </form>
+          {error ? <p className={messageClass('error')}>{error}</p> : null}
+          {!busy && !loading && !error && !cards.length ? (
+            <p className={messageClass()}>No matching cards. Try a different search or change the inventory filters.</p>
+          ) : null}
+          <section aria-label="Card photos" className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 lg:gap-x-6">
+            {cards.map((card) => (
+              <Link
+                key={card.id}
+                href={`/cards/${card.id}`}
+                className="group min-w-0 rounded-lg focus-visible:outline-offset-4"
+              >
+                <CardImage src={card.imageUrl} alt={`${card.title} thumbnail`} />
+                <div className="mt-3 flex items-baseline gap-2">
+                  {card.definition.cardNumber ? (
+                    <span className="text-xs font-semibold tabular-nums text-[var(--accent-strong)]">
+                      #{card.definition.cardNumber}
+                    </span>
+                  ) : null}
+                  <span className="font-semibold tracking-tight text-[var(--text)] group-hover:underline">
+                    {setTitle ? card.definition.name : card.title}
+                  </span>
+                </div>
+                <div className="mt-2"><CardOrigin card={card} /></div>
+              </Link>
+            ))}
+          </section>
+          {pagination}
+        </div>
+      </AppShell>
+    );
+  }
+
   return (
     <AppShell>
       <Head>
@@ -842,22 +933,23 @@ export default function BinderPage() {
       <div className={pageStackClass}>
         <PageHeader
           eyebrow="Inventory"
-          title="Search the inventory like a collection, not a flat spreadsheet."
-          description="The binder route now behaves like a real inventory surface: richer card metadata, sortable rows, a customizable desktop table, and quick filters that turn details into the next view."
+          title="Card inventory"
+          description="Search by player, set or card number. Select a column heading to sort your collection."
           actions={
             <div className={actionRowClass}>
-              <Link className={primaryButtonClass} href={authenticated ? '/scan' : '/login'}>
-                {authenticated ? 'Scan a card' : 'Log in to scan'}
-              </Link>
+              <ScanAction />
+              <button className={secondaryButtonClass} type="button" onClick={() => setShowPhotos(true)}>
+                Photo view
+              </button>
               <StatusPill
                 label={
-                  authenticated
+                  personalBinder
                     ? 'Private inventory'
                     : loading
                       ? 'Checking session'
                       : 'Demo inventory'
                 }
-                tone={authenticated ? 'success' : 'accent'}
+                tone={personalBinder ? 'success' : 'accent'}
               />
             </div>
           }
@@ -959,9 +1051,9 @@ export default function BinderPage() {
           <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             {[
               { label: 'Total matching cards', value: total },
-              { label: 'Owned in this view', value: ownedCount },
-              { label: 'Wishlist entries', value: wantedCount },
-              { label: 'Trade or sale signals', value: tradeOrSaleCount },
+              { label: 'Owned in this view', value: summary.owned },
+              { label: 'Wishlist entries', value: summary.wanted },
+              { label: 'Trade or sale signals', value: summary.tradeOrSale },
             ].map((item) => (
               <div key={item.label} className={cn(softSurfaceClass, 'p-4')}>
                 <strong className="text-3xl font-semibold tracking-[-0.06em] text-[var(--text)] [font-family:var(--font-display)]">
@@ -981,7 +1073,7 @@ export default function BinderPage() {
               </p>
             </div>
 
-            {authenticated ? (
+            {personalBinder ? (
               <label className={secondaryButtonClass}>
                 <input
                   className={hiddenFileInputClass}
@@ -993,6 +1085,8 @@ export default function BinderPage() {
                 />
                 {csvBusy ? 'Importing...' : 'Import CSV'}
               </label>
+            ) : user?.isDemo ? (
+              <p className={finePrintClass}>CSV import requires a personal account.</p>
             ) : (
               <div className="rounded-full border border-[var(--border)] bg-[var(--surface-soft)] px-4 py-2 text-sm text-[var(--text-soft)]">
                 Guest mode is browse-only.{' '}
@@ -1089,7 +1183,10 @@ export default function BinderPage() {
                     {visibleColumnConfig.map((column) => (
                       <td
                         key={`${card.id}-${column.key}`}
-                        className="border-b border-[var(--border)] px-4 py-4 first:pl-6 last:pr-6"
+                        className={cn(
+                          'border-b border-[var(--border)] px-4 py-4 first:pl-6 last:pr-6',
+                          column.key === 'image' && 'align-middle',
+                        )}
                       >
                         {column.render(card)}
                       </td>
@@ -1127,6 +1224,7 @@ export default function BinderPage() {
                       <h3 className="text-lg font-semibold tracking-[-0.04em] text-[var(--text)] [font-family:var(--font-display)]">
                         <Link href={`/cards/${card.id}`}>{card.title}</Link>
                       </h3>
+                      <CardOrigin card={card} />
                       <p className="mt-2 text-sm leading-6 text-[var(--text-soft)]">
                         {facts.join(' · ') || 'Metadata still filling in.'}
                       </p>
@@ -1226,7 +1324,7 @@ export default function BinderPage() {
 
                   <div className={cn(actionRowClass, 'mt-4')}>
                     <Link className={secondaryButtonClass} href={`/cards/${card.id}`}>
-                      {authenticated ? 'Open editor' : 'View detail'}
+                      {personalBinder ? 'Open editor' : 'View detail'}
                     </Link>
                   </div>
                 </article>
@@ -1241,6 +1339,7 @@ export default function BinderPage() {
             ) : null}
           </div>
         </section>
+        {pagination}
       </div>
     </AppShell>
   );

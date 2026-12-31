@@ -227,7 +227,21 @@ export class CatalogPaginationDto {
   totalPages!: number;
 }
 
+export class CatalogSummaryDto {
+  @ApiProperty()
+  owned!: number;
+
+  @ApiProperty()
+  wanted!: number;
+
+  @ApiProperty()
+  tradeOrSale!: number;
+}
+
 export class CatalogListResponseDto {
+  @ApiProperty({ type: CatalogSummaryDto })
+  summary!: CatalogSummaryDto;
+
   @ApiProperty({ type: [CardListItemDto] })
   items!: CardListItemDto[];
 

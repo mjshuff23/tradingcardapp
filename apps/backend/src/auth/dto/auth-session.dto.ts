@@ -1,7 +1,10 @@
-import { ApiProperty } from "@nestjs/swagger";
+import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { AuthUserDto } from "./auth-user.dto";
 
 export class AuthSessionDto {
+  @ApiPropertyOptional()
+  demoLoginAvailable?: boolean;
+
   @ApiProperty()
   authenticated!: boolean;
 
