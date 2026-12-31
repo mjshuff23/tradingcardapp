@@ -156,6 +156,10 @@ function stackedSeason(groups: Word[][], product: Word[]) {
   return nearby.length === 1 ? nearby[0][0].text : undefined;
 }
 
+function hasProduct(hints: StructuredCardHints) {
+  return hints.brands.length > 0 || hints.subsets.length > 0;
+}
+
 export function layoutHints(tsv: string, side: "front" | "back") {
   const { words, width, height, uncertainNumbers } = page(tsv);
   if (!words.length || !width || !height) return undefined;
@@ -196,7 +200,7 @@ export function layoutHints(tsv: string, side: "front" | "back") {
     if (
       !/\d/.test(line) &&
       group.length <= 3 &&
-      parseStructuredCardHints(line).brands.length
+      hasProduct(parseStructuredCardHints(line))
     ) {
       const season = stackedSeason(groups, group);
       if (season) line = season + " " + line;
@@ -207,7 +211,7 @@ export function layoutHints(tsv: string, side: "front" | "back") {
     )
       continue;
     const parsed = parseStructuredCardHints(line);
-    if (parsed.copyrightYear || (parsed.brands.length && parsed.years.length))
+    if (parsed.copyrightYear || (hasProduct(parsed) && parsed.years.length))
       labels.push(parsed);
     else if (
       side === "front" &&
@@ -243,19 +247,51 @@ export function combineLayouts(
   };
 }
 
+// A clean product date can survive in front text even when only the
+// back produced word boxes. Never use undifferentiated two-sided text.
+function unambiguousFrontDate(text: string, hints: StructuredCardHints) {
+  if (
+    /\b(?:born|birth|dob|drafted|record|pts|reb|ast|avg|gp|fg|totals|stats)\b/i.test(
+      text,
+    )
+  )
+    return false;
+  if (hints.seasons.length) {
+    return (
+      hints.seasons.length === 1 &&
+      hints.years.every((year) => matchesCopyright(hints.seasons[0], year))
+    );
+  }
+  return (
+    hints.years.length === 1 &&
+    (hasProduct(hints) || text.trim() === String(hints.years[0]))
+  );
+}
+
 export function mergeLayoutHints(
   raw: StructuredCardHints,
   front?: ReturnType<typeof layoutHints>,
   back?: ReturnType<typeof layoutHints>,
+  frontText = "",
 ): StructuredCardHints {
   if (!front && !back) return raw;
   const labels = [...(front?.labels ?? []), ...(back?.labels ?? [])];
+  const frontHints = parseStructuredCardHints(frontText);
+  if (
+    !labels.length &&
+    !raw.copyrightYear &&
+    unambiguousFrontDate(frontText, frontHints)
+  )
+    labels.push(frontHints);
   const copyrightYear =
     labels.find((h) => h.copyrightYear)?.copyrightYear ?? raw.copyrightYear;
   // A low-confidence hash in the full read can otherwise override an
   // isolated corner. Keep the debug text and legible insert IDs intact.
   const numbers = raw.cardNumbers.filter(
-    (n) => !back?.number || !back.uncertainNumbers.includes(n),
+    (n) =>
+      frontHints.cardNumbers.includes(n) ||
+      !back?.number ||
+      !back.uncertainNumbers.includes(n),
   );
   const seasons = [...new Set(labels.flatMap((h) => h.seasons))];
   const years = [...new Set(labels.flatMap((h) => h.years))];
@@ -264,6 +300,9 @@ export function mergeLayoutHints(
     ...(back?.player ? { player: back.player } : {}),
     cardNumbers: numbers.length || !back?.number ? numbers : [back.number],
     brands: [...new Set([...labels.flatMap((h) => h.brands), ...raw.brands])],
+    subsets: [
+      ...new Set([...labels.flatMap((h) => h.subsets), ...raw.subsets]),
+    ],
     ...(copyrightYear ? { copyrightYear } : {}),
     years: copyrightYear ? [copyrightYear] : years,
     seasons: copyrightYear

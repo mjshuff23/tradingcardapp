@@ -89,3 +89,10 @@ it.each([
   expect(parseStructuredCardHints(value).seasons).toEqual([]);
   expect(parseStructuredCardHints("13/14 Topps").seasons).toEqual(["2013-14"]);
 });
+
+it.each(["#132 - 1992-93 Hoops", "#23 – 1992-93 Hoops", "1992-93 - 132 Hoops"])(
+  "keeps the season separated from a card number in %s",
+  (value) => {
+    expect(parseStructuredCardHints(value).seasons).toEqual(["1992-93"]);
+  },
+);

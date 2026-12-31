@@ -46,7 +46,9 @@ function unique<T>(items: T[]): T[] {
 
 // Short dates and OCR-dropped punctuation are ambiguous outside a product label.
 const product =
-  "\\b(?:(?:nba|nhl|mlb|nfl) )?(?:" + BRAND_KEYWORDS.join("|") + ")\\b";
+  "\\b(?:(?:nba|nhl|mlb|nfl) )?(?:" +
+  [...new Set([...BRAND_KEYWORDS, ...SUBSET_KEYWORDS])].join("|") +
+  ")\\b";
 const beforeProduct = new RegExp("^" + product, "i");
 const afterProduct = new RegExp(product + "$", "i");
 
@@ -54,11 +56,20 @@ function printedSeasons(text: string): string[] {
   const seasons: string[] = [];
   // Look ahead so a number immediately before the season cannot consume it.
   const matches = text.matchAll(
-    /(?<!\d\s*[-/‐‑‒–—−]\s*)\b(?=(((?:19|20)?\d{2})(\s*[-/‐‑‒–—−]\s*|\s+)((?:19|20)?\d{2}))\b(?!\s*[-/‐‑‒–—−]\s*\d))/g,
+    /\b(?=(((?:19|20)?\d{2})(\s*[-/‐‑‒–—−]\s*|\s+)((?:19|20)?\d{2}))\b(?!\s*[-/‐‑‒–—−]\s*\d{1,2}\b))/g,
   );
   for (const match of matches) {
     const [, printed, first, separator, last] = match;
-    if (first.length === 2 && !separator.trim()) continue;
+    // A leading card number may be separated from a season by a dash.
+    // Only a short start can be the tail of a calendar date like 12/13/14.
+    if (
+      first.length === 2 &&
+      (!separator.trim() ||
+        /(?:^|[^\d#])(?:\d{1,2}|(?:19|20)\d\d)\s*[-/‐‑‒–—−]\s*$/.test(
+          text.slice(0, match.index),
+        ))
+    )
+      continue;
     if (first.length === 2 || !separator.trim()) {
       const end = match.index + printed.length;
       const before = text

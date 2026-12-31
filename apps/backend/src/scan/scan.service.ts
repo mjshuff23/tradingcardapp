@@ -67,10 +67,11 @@ function matchesSpatialPlayer(
 ) {
   const name = normalizeText(player);
   if (name === spatial) return true;
-  const parts = name.split(" ");
-  return (
-    numbered && parts.length === 3 && parts[0] + " " + parts[2] === spatial
-  );
+  if (!numbered) return false;
+  const [first, , ...rest] = name.split(" ");
+  // Remove just one middle token. Require the full surname and any
+  // generational suffix to remain identical.
+  return rest.length > 0 && [first, ...rest].join(" ") === spatial;
 }
 
 function catalogId(diagnostics: Prisma.JsonValue) {
@@ -1019,14 +1020,14 @@ export class ScanService {
       lockedPlayer,
     );
     const spatialPlayer = normalizeText(ocr.hints.player);
-    const catalog =
-      spatialPlayer && numbers.length === 1
-        ? references.filter(
-            (r) =>
-              matchesSpatialPlayer(r.player, spatialPlayer, !!r.cardNumber) &&
-              (!r.cardNumber || sameCardNumber(r.cardNumber, numbers[0])),
-          )
-        : references;
+    const spatialLock = !!spatialPlayer && numbers.length === 1;
+    const catalog = spatialLock
+      ? references.filter(
+          (r) =>
+            matchesSpatialPlayer(r.player, spatialPlayer, !!r.cardNumber) &&
+            (!r.cardNumber || sameCardNumber(r.cardNumber, numbers[0])),
+        )
+      : references;
     const allReferences = this.filterReferencesForRanking(
       // An explicit search must still surface new cards when many local
       // copies would otherwise fill all eight ranking slots.
@@ -1127,7 +1128,11 @@ export class ScanService {
           ? this.computePlayerBonus(reference.player, ocrText, backText)
           : 0;
         const playerLockBonus = structuredReference
-          ? this.computePlayerLockBonus(reference.player, lockedPlayer)
+          ? this.computePlayerLockBonus(
+              reference.player,
+              lockedPlayer,
+              spatialLock && !!reference.cardNumber,
+            )
           : 0;
         const setBonus = this.computeSetBonus(reference, ocrText, backText, [
           ...ocr.hints.brands,
@@ -1138,7 +1143,7 @@ export class ScanService {
         // none of the requested product clues agree.
         const differentProduct =
           options.searchQuery &&
-          ocr.hints.brands.length > 0 &&
+          (ocr.hints.brands.length > 0 || ocr.hints.subsets.length > 0) &&
           reference.brand &&
           setBonus === 0;
         const numberBonus = differentProduct
@@ -1226,7 +1231,10 @@ export class ScanService {
         return b.score - a.score;
       });
 
-    const playerFiltered = this.filterByLockedPlayer(ranked, lockedPlayer);
+    // Spatial candidates already passed the number and name checks above.
+    const playerFiltered = spatialLock
+      ? ranked
+      : this.filterByLockedPlayer(ranked, lockedPlayer);
     return this.trimLowConfidenceTail(playerFiltered);
   }
 
@@ -1429,6 +1437,7 @@ export class ScanService {
   private computePlayerLockBonus(
     player: string | null,
     lockedPlayer: string | null,
+    allowMiddle: boolean,
   ): number {
     if (!lockedPlayer) {
       return 0;
@@ -1439,7 +1448,7 @@ export class ScanService {
       return -0.3;
     }
 
-    if (normalizedPlayer === lockedPlayer) {
+    if (matchesSpatialPlayer(player, lockedPlayer, allowMiddle)) {
       return 0.12;
     }
 
@@ -2030,11 +2039,13 @@ export class ScanService {
       return false;
     }
 
-    if (
-      lockedPlayer &&
-      !(" " + normalizedTitle + " ").includes(" " + lockedPlayer + " ")
-    ) {
-      return false;
+    if (lockedPlayer) {
+      const words = " " + normalizedTitle + " ";
+      const [first, last, extra] = lockedPlayer.split(" ");
+      const surnameFirst =
+        !extra && last && words.includes(" " + last + " " + first + " ");
+      if (!surnameFirst && !words.includes(" " + lockedPlayer + " "))
+        return false;
     }
 
     if (this.isKnownProfileDomain(hint.url)) {

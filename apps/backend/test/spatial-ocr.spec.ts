@@ -1,3 +1,5 @@
+import { layoutHints, mergeLayoutHints } from "../src/ocr/card-layout";
+import { parseStructuredCardHints } from "../src/common/card-hints.util";
 import { ConfigService } from "@nestjs/config";
 import sharp from "sharp";
 import Tesseract from "tesseract.js";
@@ -333,5 +335,104 @@ it.each([
     expect(result.backText.includes("DAVID ROBINSON")).toBe(expected);
     expect(result.backText).toContain("Robinson established");
     expect(result.hints.player).toBeUndefined();
+  },
+);
+
+it("retains a front-side number when the back also has a low confidence copy", async () => {
+  const result = await readBack(
+    [["36", 173, 110, 34, 35, 96]],
+    [
+      ["combination", 278, 770, 130, 20],
+      ["#2", 420, 770, 40, 21, 11],
+    ],
+    [[["#2", 190, 200, 42, 25, 95]]],
+  );
+  expect(result.hints.cardNumbers).toEqual(["2"]);
+});
+
+it("does not pick the layout from a discarded fourth OCR attempt", async () => {
+  const svc = new OcrService(new ConfigService({ OCR_PROVIDER: "tesseract" }));
+  jest.spyOn(svc as any, "getWorker").mockResolvedValue({});
+  jest
+    .spyOn(svc as any, "createImageVariants")
+    .mockResolvedValue([{ name: "normalized" }, { name: "thresholded" }]);
+  jest.spyOn(svc as any, "createRegionBuffers").mockResolvedValue([]);
+  const run = jest.spyOn(svc as any, "runAttempt");
+  for (const text of ["winner", "second", "third"])
+    run.mockResolvedValueOnce({ text, quality: 0.8 });
+  run.mockResolvedValueOnce({
+    text: "1991 Topps",
+    quality: 0.1,
+    layout: { labels: [{ years: [1991] }] },
+  });
+  const result = await svc["extractTextFromSingleImage"](
+    Buffer.alloc(0),
+    "front",
+  );
+  expect(result.text).toBe("winner second third");
+  expect(result.layout).toBeUndefined();
+});
+it.each([
+  ["O'Neal", "O’Neal"],
+  ["Abdul-Jabbar", "Abdul-Jabbar"],
+])(
+  "matches punctuation in heading and body for %s",
+  async (surname, bodyName) => {
+    const result = await readBack(
+      [["GUARD", 100, 120, 65, 22]],
+      [
+        [bodyName, 125, 502, 123, 18],
+        ["scored", 265, 502, 126, 18],
+      ],
+      [],
+      0,
+      [
+        ["PLAYER", 332, 124, 112, 32, 96],
+        [surname, 467, 124, 123, 33, 96],
+      ],
+    );
+    expect(result.backText).toContain("PLAYER " + surname);
+  },
+);
+
+it.each([
+  ["1992-93 Basketball", [1992, 1993]],
+  ["Hoops 1992", [1992]],
+  ["BORN: July 22, 1962", []],
+  ["1991-92 GP 76", []],
+  ["1992 1993 1994", []],
+] as const)(
+  "keeps only a single unambiguous front release date without date coordinates in %s",
+  (frontText, expected) => {
+    const back = layoutHints(
+      "1\t1\t0\t0\t0\t0\t0\t0\t1200\t852\t-1\t\n5\t1\t1\t1\t1\t1\t90\t61\t55\t33\t97\t132",
+      "back",
+    );
+    const merged = mergeLayoutHints(
+      parseStructuredCardHints(frontText, "BORN 1962 1991-92 Milwaukee"),
+      undefined,
+      back,
+      frontText,
+    );
+    expect(merged.years).toEqual(expected);
+    expect(merged.cardNumbers).toEqual(["132"]);
+  },
+);
+
+it.each([
+  ["1996-97", 700],
+  ["1996-97", 729],
+  ["96-97", 729],
+] as const)(
+  "uses an SPx subset beside or below season %s at y=%i",
+  async (date, y) => {
+    const result = await readBack([
+      ...portrait,
+      [date, 520, 700, 90, 20],
+      ["SPx", y === 700 ? 620 : 535, y, 68, 22],
+    ]);
+    expect(result.hints.seasons).toEqual(["1996-97"]);
+    expect(result.hints.years).toEqual([1996, 1997]);
+    expect(discoveryQuery(result.text, result.hints)).toContain("spx 1996-97");
   },
 );

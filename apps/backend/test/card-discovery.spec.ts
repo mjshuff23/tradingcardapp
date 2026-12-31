@@ -394,6 +394,63 @@ describe("review with spatial hints", () => {
       },
     ]);
   });
+
+  it.each([
+    ["Tim Hardaway", "Tim Duane Hardaway"],
+    ["Tim Hardaway Jr", "Tim Duane Hardaway Jr"],
+  ])(
+    "retains %s with and without a middle name when the number matches",
+    (short, full) => {
+      const refs = [short, full, full + " Sr"].map((player, i) => ({
+        name: player,
+        player,
+        cardNumber: "132",
+        year: i === 1 ? 1992 : 1991,
+        brand: "Hoops",
+        set: "Hoops",
+        source: "catalog_card",
+      }));
+      const text = full + " #132 1992 Hoops";
+      const list = fixture()["rankCandidates"](
+        {
+          text,
+          backText: text,
+          hints: { ...parseStructuredCardHints(text), player: short },
+          lookup: { corpus: "", hints: [] },
+        },
+        refs as never,
+      );
+      expect(list.map((c) => c.player)).toEqual([full, short]);
+      expect(list[0].diagnostics.ranking.playerLockBonus).toBeGreaterThan(0);
+    },
+  );
+  it("supports a surname-first title without allowing an unrelated player", () => {
+    expect(
+      manualResults(typed, "Robertson, Alvin - 1992-93 Hoops #132"),
+    ).toMatchObject([{ player: "Alvin Robertson" }]);
+    expect(
+      manualResults(typed, "Williams, Alvin - 1992-93 Hoops #132"),
+    ).toEqual([]);
+  });
+  it.each([
+    "Select Michael Jordan #23",
+    "Michael Jordan rookie #23",
+    "Michael    Jordan  #23",
+  ])("keeps only the name for %s", (query) => {
+    expect(
+      manualResults(query, "1996 Upper Deck Michael Jordan #23"),
+    ).toMatchObject([{ player: "Michael Jordan" }]);
+    expect(
+      manualResults(query, "1996 Upper Deck Michael Williams #23"),
+    ).toEqual([]);
+  });
+  it("withholds an exact number bonus when only the subset conflicts", () => {
+    const result = manualResults(
+      "Michael Jordan #23 SPx",
+      "1996 Topps Michael Jordan #23",
+    );
+    expect(result[0].diagnostics.ranking.numberBonus).toBe(0);
+  });
   function manualResults(query: string, title: string) {
     const text = query.replace(/"(\d+)"/g, "#$1");
     return fixture()["rankCandidates"](

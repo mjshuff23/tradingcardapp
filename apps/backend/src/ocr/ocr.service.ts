@@ -1,5 +1,5 @@
 import { combineLayouts, layoutHints, mergeLayoutHints } from "./card-layout";
-import { tokenize } from "../common/normalize.util";
+import { normalizeText } from "../common/normalize.util";
 import { isLocalOnly } from "../common/runtime";
 import {
   Injectable,
@@ -89,6 +89,7 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
         parseStructuredCardHints(frontText, backText),
         front.layout,
         back?.layout,
+        frontText,
       );
 
       if (combined.length > 0) {
@@ -316,7 +317,9 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
 
     return withIdentifiers(
       merged || best.text,
-      sorted.find((attempt) => attempt.layout),
+      sorted.find(
+        (attempt) => attempt.layout && topTexts.includes(attempt.text),
+      ),
     );
   }
 
@@ -347,9 +350,10 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
     }
     if (!heading) return text;
     // Preserve the words for catalog matching without asserting an identity.
-    const body = new Set(tokenize(text));
-    return body.has(heading[1].toLowerCase()) &&
-      !body.has(heading[0].toLowerCase())
+    const body = " " + normalizeText(text) + " ";
+    const present = (word: string) =>
+      body.includes(" " + normalizeText(word) + " ");
+    return present(heading[1]) && !present(heading[0])
       ? heading.join(" ") + " " + text
       : text;
   }

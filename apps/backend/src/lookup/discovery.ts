@@ -40,8 +40,21 @@ export function discoveryQuery(
 // Only the structured "player #number" or 'player "number"' form gives
 // an explicit player. Product-first and free-form queries remain editable.
 export function searchPlayer(query: string) {
-  const name = query.match(/^(.+?)\s+(?=[#"]\s*[a-z0-9-]*\d)/i)?.[1]?.trim();
-  if (!name || !/^[\p{L}'.’-]+(?:\s+[\p{L}'.’-]+){1,3}$/u.test(name)) return;
+  const marker = query.search(/[#"]/);
+  if (marker < 1 || !/^[#"]\s*[a-z0-9-]*\d/i.test(query.slice(marker))) return;
+  const words = query.slice(0, marker).trim().split(/\s+/);
+  // Ignore common listing terms at the edges without swallowing an unknown
+  // product or assigning the entire free-text query to the player field.
+  const descriptor = /^(?:select|rookie|rc|auto|autograph|jersey|patch)$/i;
+  while (words.length && descriptor.test(words[0])) words.shift();
+  while (words.length && descriptor.test(words[words.length - 1])) words.pop();
+  if (
+    words.length < 2 ||
+    words.length > 4 ||
+    words.some((word) => !/^[\p{L}][\p{L}'.’-]*$/u.test(word))
+  )
+    return;
+  const name = words.join(" ");
   const { brands, subsets } = parseStructuredCardHints(name);
   if (
     brands.length ||
