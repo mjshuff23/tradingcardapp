@@ -1,3 +1,5 @@
+import { combineLayouts, layoutHints, mergeLayoutHints } from "./card-layout";
+import { normalizeText } from "../common/normalize.util";
 import { isLocalOnly } from "../common/runtime";
 import {
   Injectable,
@@ -35,6 +37,7 @@ type OcrAttempt = {
   text: string;
   confidence: number;
   quality: number;
+  layout?: ReturnType<typeof layoutHints>;
 };
 
 @Injectable()
@@ -68,19 +71,41 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
     }
 
     try {
-      const [frontText, backText] = await Promise.all([
+      const [front, back] = await Promise.all([
         this.extractTextFromSingleImage(input.frontBuffer, "front"),
         input.backBuffer
           ? this.extractTextFromSingleImage(input.backBuffer, "back")
-          : Promise.resolve(""),
+          : Promise.resolve(undefined),
       ]);
 
+      // Keep the upright identifier. A sideways legal line needs its own
+      // read, and only corroborated publisher information may cross over.
+      if (
+        input.backBuffer &&
+        back?.layout?.sideways &&
+        !back.layout.labels.length &&
+        !parseStructuredCardHints(back.text).copyrightYear
+      ) {
+        const label = await this.readSidewaysLabel(input.backBuffer).catch(
+          () => undefined,
+        );
+        if (label) back.layout.labels.push(label);
+      }
+
+      const frontText = front.text;
+      const backText = back?.text ?? "";
       const combined = [frontText, backText]
         .filter(Boolean)
         .join(" ")
         .replace(/\s+/g, " ")
         .trim();
-      const hints = parseStructuredCardHints(frontText, backText);
+      const hints = mergeLayoutHints(
+        parseStructuredCardHints(frontText, backText),
+        front.layout,
+        back?.layout,
+        frontText,
+        backText,
+      );
 
       if (combined.length > 0) {
         return {
@@ -173,7 +198,7 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
   private async extractTextFromSingleImage(
     fileBuffer: Buffer,
     sideLabel: "front" | "back",
-  ): Promise<string> {
+  ) {
     const worker = await this.getWorker();
     const variants = await this.createImageVariants(fileBuffer);
     const attempts: OcrAttempt[] = [];
@@ -181,6 +206,7 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
     // Sparse text finds isolated serials and the copyright line that page
     // segmentation often drops. Keep only those fields alongside the main read.
     let identifiers = "";
+    let sparseLayout: ReturnType<typeof layoutHints>;
     if (sideLabel === "back") {
       const sparse = await sharp(fileBuffer)
         .rotate()
@@ -197,6 +223,7 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
         Tesseract.PSM.SPARSE_TEXT,
       );
       if (read) {
+        sparseLayout = read.layout;
         const hints = parseStructuredCardHints("", read.text);
         identifiers = [
           ...hints.cardNumbers.filter((n) => /^[A-Z]{1,5}-\d/.test(n)),
@@ -207,8 +234,10 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
           .join(" ");
       }
     }
-    const withIdentifiers = (text: string) =>
-      [identifiers, text].filter(Boolean).join(" ");
+    const withIdentifiers = (text: string, accepted?: OcrAttempt) => ({
+      text: [identifiers, text].filter(Boolean).join(" "),
+      layout: combineLayouts(sparseLayout, accepted?.layout),
+    });
 
     const fullPassModes: Array<{ name: string; psm: Tesseract.PSM }> = [
       { name: "auto", psm: Tesseract.PSM.AUTO },
@@ -226,7 +255,21 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
         if (attempt) {
           attempts.push(attempt);
           if (attempt.quality >= 0.86) {
-            return withIdentifiers(attempt.text);
+            const result = withIdentifiers(attempt.text, attempt);
+            if (
+              sideLabel === "back" &&
+              variant.name === "normalized" &&
+              mode.name === "auto" &&
+              !identifiers
+            ) {
+              result.text = await this.recoverHeading(
+                worker,
+                variant.buffer,
+                result.text,
+                result.layout,
+              );
+            }
+            return result;
           }
         }
       }
@@ -269,12 +312,12 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
     }
 
     if (!attempts.length) {
-      return identifiers;
+      return withIdentifiers("");
     }
 
-    const best = [...attempts].sort((a, b) => b.quality - a.quality)[0];
-    const topTexts = [...attempts]
-      .sort((a, b) => b.quality - a.quality)
+    const sorted = [...attempts].sort((a, b) => b.quality - a.quality);
+    const best = sorted[0];
+    const topTexts = sorted
       .map((item) => item.text)
       .filter((value, index, array) => array.indexOf(value) === index)
       .slice(0, 3);
@@ -287,7 +330,88 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
       );
     }
 
-    return withIdentifiers(merged || best.text);
+    const retained = sorted.filter((a) => topTexts.includes(a.text));
+    const result = withIdentifiers(
+      merged || best.text,
+      retained.find((a) => a.layout),
+    );
+    if (result.layout) {
+      const confirmed = new Set(
+        retained.flatMap((a) => a.layout?.confirmedNumbers ?? []),
+      );
+      result.layout.uncertainNumbers = (
+        result.layout.uncertainNumbers ?? []
+      ).filter((n) => !confirmed.has(n));
+      result.layout.sideways ||= retained.some((a) => a.layout?.sideways);
+    }
+    return result;
+  }
+
+  private async readSidewaysLabel(file: Buffer) {
+    const worker = await this.getWorker();
+    for (const angle of [90, 270]) {
+      const image = await sharp(file)
+        .autoOrient()
+        .rotate(angle)
+        .resize({ width: 2000, height: 3000, fit: "inside" })
+        .grayscale()
+        .normalize()
+        .sharpen()
+        .png()
+        .toBuffer();
+      const read = await this.runAttempt(
+        worker,
+        image,
+        "back:rotated:" + angle,
+        Tesseract.PSM.AUTO,
+      );
+      if (!read) continue;
+      const years = Array.from(
+        read.text.matchAll(/(?:©|copyright|\(c\))\s*((?:19|20)\d\d)\b/gi),
+        (m) => m[1],
+      );
+      const brands = parseStructuredCardHints(read.text).brands;
+      if (!years.length || brands.length !== 1) continue;
+      // Never import the biography, card numbers, or a disputed date from this pass.
+      const copyright =
+        years.length >= 2 && new Set(years).size === 1 ? " ©" + years[0] : "";
+      return parseStructuredCardHints(brands[0] + copyright);
+    }
+  }
+
+  // A clean paragraph can score well even when its heading is missing.
+  // Keep the accepted body if a second sparse read fails or is ambiguous.
+  private async recoverHeading(
+    worker: Tesseract.Worker,
+    image: Buffer,
+    text: string,
+    layout: ReturnType<typeof layoutHints>,
+  ) {
+    if (
+      layout?.number ||
+      layout?.player ||
+      layout?.labels.length ||
+      parseStructuredCardHints(text).cardNumbers.length
+    )
+      return text;
+    let heading = layout?.heading;
+    if (!heading) {
+      const retry = await this.runAttempt(
+        worker,
+        image,
+        "back:normalized:sparse",
+        Tesseract.PSM.SPARSE_TEXT,
+      ).catch(() => null);
+      heading = retry?.layout?.heading;
+    }
+    if (!heading) return text;
+    // Preserve the words for catalog matching without asserting an identity.
+    const body = " " + normalizeText(text) + " ";
+    const present = (word: string) =>
+      body.includes(" " + normalizeText(word) + " ");
+    return present(heading[1]) && !present(heading[0])
+      ? heading.join(" ") + " " + text
+      : text;
   }
 
   private async runAttempt(
@@ -332,6 +456,16 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
 
     return {
       label,
+      layout:
+        result.data.tsv &&
+        (label === "back:identifiers" ||
+          label.includes(":normalized:") ||
+          label.includes(":thresholded:"))
+          ? layoutHints(
+              result.data.tsv,
+              label.startsWith("front") ? "front" : "back",
+            )
+          : undefined,
       text,
       confidence,
       quality,
@@ -343,6 +477,7 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
       rawText
         // eslint-disable-next-line no-control-regex -- remove control bytes emitted by OCR
         .replace(/[\u0000-\u001F]+/g, " ")
+        .replace(/[‐‑‒–—−]/g, "-")
         .replace(/[^\w\s©\-.,/#:()]/g, " ")
         .replace(/\s+/g, " ")
         .trim()

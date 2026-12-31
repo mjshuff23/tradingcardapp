@@ -43,6 +43,7 @@ export type ScanJobDiagnostics = {
     };
   };
   ocr: {
+    hints?: StructuredCardHints;
     frontTextLength: number;
     backTextLength: number;
     structuredHintCounts: StructuredHintCounts;

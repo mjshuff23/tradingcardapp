@@ -161,38 +161,25 @@ function findExplicitCardNumberMentions(value: string): CardNumberMention[] {
       continue;
     }
 
-    if (lowerToken === "card") {
-      let numberIndex = index + 1;
-      if (tokens[numberIndex] && isNumberLabel(tokens[numberIndex].text)) {
-        numberIndex += 1;
-      }
-
-      const cardNumber = tokens[numberIndex]
-        ? normalizeCardNumberToken(tokens[numberIndex].text)
-        : null;
-      if (cardNumber) {
-        mentions.push({
-          cardNumber,
-          start: token.start,
-          end: tokens[numberIndex].end,
-        });
-      }
-      continue;
-    }
-
-    if (isNumberLabel(token.text)) {
-      const numberToken = tokens[index + 1];
-      const cardNumber = numberToken
-        ? normalizeCardNumberToken(numberToken.text)
-        : null;
-      if (cardNumber) {
-        mentions.push({
-          cardNumber,
-          start: token.start,
-          end: numberToken.end,
-        });
-      }
-    }
+    if (lowerToken !== "card" && !isNumberLabel(token.text)) continue;
+    // The tokenizer omits ordinary words. Check the original gaps so
+    // "card/hologram ... 5" cannot create or erase a card identifier.
+    let next = index + 1;
+    if (
+      lowerToken === "card" &&
+      tokens[next] &&
+      isNumberLabel(tokens[next].text)
+    )
+      next++;
+    const number = tokens[next];
+    if (!number) continue;
+    const gap = value
+      .slice(token.end, number.start)
+      .replace(/[\s:#‐‑‒–—−-]/g, "");
+    if (gap && !/^(?:number|no)\.?$/i.test(gap)) continue;
+    const cardNumber = normalizeCardNumberToken(number.text);
+    if (cardNumber)
+      mentions.push({ cardNumber, start: token.start, end: number.end });
   }
 
   return mentions;

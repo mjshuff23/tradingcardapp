@@ -205,12 +205,23 @@ export class LookupService implements OnModuleInit {
         responses: Array<{
           error?: unknown;
           webDetection?: {
-            pagesWithMatchingImages?: Array<{ pageTitle: string; url: string }>;
+            pagesWithMatchingImages?: Array<{
+              pageTitle?: string;
+              url: string;
+              fullMatchingImages?: unknown[];
+            }>;
           };
         }>;
       };
       if (!responses[0] || responses[0].error) throw Error();
+      // Prioritize pages with a full image when duplicate listings compete.
       return (responses[0].webDetection?.pagesWithMatchingImages ?? [])
+        .filter((page) => page?.pageTitle && page.url)
+        .sort(
+          (a, b) =>
+            Number(!!b.fullMatchingImages?.length) -
+            Number(!!a.fullMatchingImages?.length),
+        )
         .slice(0, 10)
         .map((page) =>
           webHint(
@@ -221,7 +232,14 @@ export class LookupService implements OnModuleInit {
           ),
         )
         .filter(Boolean);
-    } catch {
+    } catch (error) {
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "name" in error &&
+        error.name === "TimeoutError"
+      )
+        throw new BadGatewayException("Search timed out. Please try again.");
       throw new BadGatewayException(
         "Search failed. Check the provider key or quota and try again.",
       );

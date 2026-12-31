@@ -77,3 +77,25 @@ describe("catalog-normalization.util", () => {
     ).toBe("Michael Jordan numberplate 466");
   });
 });
+
+it("does not connect a card label to a stray digit across copyright prose", () => {
+  const footer =
+    "SPx and the card/hologram combination are trademarks of The Upper Deck Company 5 © 1996";
+  expect(extractExplicitCardNumbers(footer)).toEqual([]);
+  expect(stripExplicitCardNumberMentions(footer)).toBe(footer);
+  expect(
+    extractExplicitCardNumbers("Card No. 24, number: 29, card 48"),
+  ).toEqual(["24", "29", "48"]);
+});
+
+it.each(["Card: No. 24", "Card #: 24", "Card - Number: 24"])(
+  "consumes the full marker in %s",
+  (marker) => {
+    expect(extractExplicitCardNumbers(marker)).toEqual(["24"]);
+    expect(stripExplicitCardNumberMentions("Hoops " + marker)).toBe("Hoops");
+  },
+);
+
+it("accepts a printed dash between a label and its number", () => {
+  expect(extractExplicitCardNumbers("Card No. – 132")).toEqual(["132"]);
+});

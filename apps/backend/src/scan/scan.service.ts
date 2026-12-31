@@ -10,9 +10,17 @@ import sharp from "sharp";
 import { CollectionStatus, Prisma } from "../prisma/client";
 import { DEFAULT_LOCAL_USER } from "../common/catalog-normalization.util";
 import { buildCardKey } from "../common/card-key.util";
-import { discoveryQuery, playerFromText } from "../lookup/discovery";
+import {
+  discoveryQuery,
+  playerFromText,
+  searchPlayer,
+  searchText,
+} from "../lookup/discovery";
 import { DiscoverScanDto } from "./dto/discover-scan.dto";
 import {
+  isSurnameParticle,
+  matchesCopyright,
+  normalizeStoredSeason,
   parseStructuredCardHints,
   StructuredCardHints,
 } from "../common/card-hints.util";
@@ -45,6 +53,34 @@ import {
   toStructuredHintCounts,
   totalStructuredHintCount,
 } from "./scan-diagnostics.util";
+
+function sameCardNumber(a: string, b: string) {
+  const key = (n: string) => {
+    const value = normalizeText(n).replace(/ /g, "");
+    return /^\d+$/.test(value) ? value.replace(/^0+(?=\d)/, "") : value;
+  };
+  return key(a) === key(b);
+}
+
+// The stacked name uses first and last. Allow a catalog middle name
+// only when the printed number also matches. Preserve generational suffixes.
+function matchesSpatialPlayer(
+  player: string | null,
+  spatial: string,
+  numbered: boolean,
+) {
+  const name = normalizeText(player);
+  if (name === spatial) return true;
+  if (!numbered) return false;
+  const [first, middle, ...rest] = name.split(" ");
+  // Remove just one middle token. Require the full surname and any
+  // generational suffix to remain identical.
+  return (
+    rest.length > 0 &&
+    !isSurnameParticle(middle) &&
+    [first, ...rest].join(" ") === spatial
+  );
+}
 
 function catalogId(diagnostics: Prisma.JsonValue) {
   const reference = (diagnostics as ScanCandidateDiagnostics | null)?.reference;
@@ -259,7 +295,9 @@ export class ScanService {
     );
 
     const text = scanJob.ocrText ?? "";
-    const hints = parseStructuredCardHints(text);
+    const hints =
+      this.parseScanJobDiagnostics(scanJob.diagnostics)?.ocr?.hints ??
+      parseStructuredCardHints(text);
     const player = scanJob.candidates.find(
       (c) => c.player && normalizeText(text).includes(normalizeText(c.player)),
     )?.player;
@@ -270,7 +308,7 @@ export class ScanService {
         providers: this.lookupService.discoveryProviders(),
         query: discoveryQuery(text, hints, player),
         cardNumbers: hints.cardNumbers,
-        copyrightYear: hints.copyrightYear,
+        copyrightYear: hints.frontSeason ? undefined : hints.copyrightYear,
       },
       frontImageUrl: scanJob.thumbnailImageKey
         ? `/api/v1/scans/${scanId}/image/front`
@@ -291,10 +329,18 @@ export class ScanService {
       throw new ConflictException("This scan is no longer awaiting review.");
     if (!this.lookupService.discoveryProviders().includes(dto.provider))
       throw new BadRequestException("Search provider unavailable.");
-    const image =
-      dto.provider === "google_vision"
-        ? (await this.getScanImage(scanId, userId, "front")).buffer
-        : undefined;
+    let image: Buffer | undefined;
+    if (dto.provider === "google_vision") {
+      if (
+        !job.thumbnailImageKey ||
+        job.thumbnailImageKey === job.originalImageKey
+      )
+        throw new BadRequestException(
+          "Front preview unavailable. Please rescan before image search.",
+        );
+      image = (await this.storageService.readImage(job.thumbnailImageKey))
+        .buffer;
+    }
     const query = dto.query?.trim() ?? "";
     const hints = await this.lookupService.discover(
       dto.provider,
@@ -305,12 +351,12 @@ export class ScanService {
     // Text search is editable. Never force a misread OCR name or number
     // onto the collector's explicit query. Image search keeps the scan evidence.
     const manual = dto.provider === "tavily" && query.length > 0;
-    const text = manual
-      ? query.replace(/"(\d{1,6})"/g, "#$1")
-      : (job.ocrText ?? "");
-    const parsed = parseStructuredCardHints(text);
-    const backLength =
-      this.parseScanJobDiagnostics(job.diagnostics)?.ocr?.backTextLength ?? 0;
+    const text = manual ? searchText(query) : (job.ocrText ?? "");
+    const ocr = this.parseScanJobDiagnostics(job.diagnostics)?.ocr;
+    const parsed = manual
+      ? parseStructuredCardHints(text)
+      : (ocr?.hints ?? parseStructuredCardHints(text));
+    const backLength = ocr?.backTextLength ?? 0;
     const ranked = this.rankCandidates(
       {
         text,
@@ -932,56 +978,113 @@ export class ScanService {
     const ocrText = ocr.text;
     const backText = ocr.backText || "";
     const ocrTokens = tokenize(ocrText);
-    const lookupHints = ocr.lookup.hints.filter((hint) =>
-      this.isLookupHintCardLike(hint),
-    );
+    const numbers = ocr.hints.cardNumbers;
+    const requiredSeason = options.searchQuery
+      ? ocr.hints.seasons.length === 1
+        ? ocr.hints.seasons[0]
+        : undefined
+      : ocr.hints.frontSeason;
+    const lookupHints = ocr.lookup.hints.filter((hint) => {
+      if (!this.isLookupHintCardLike(hint)) return false;
+      const listed = parseStructuredCardHints(hint.title);
+      // A multi-card page cannot establish which identifier describes this
+      // player. Only accept a unique match or a title with no stated number.
+      if (
+        numbers.length === 1 &&
+        listed.cardNumbers.some((n) => !sameCardNumber(n, numbers[0]))
+      )
+        return false;
+      if (
+        options.searchQuery &&
+        ocr.hints.years.length &&
+        listed.years.length &&
+        !listed.years.some((year) => ocr.hints.years.includes(year))
+      )
+        return false;
+      if (
+        options.searchQuery &&
+        requiredSeason &&
+        listed.seasons.length &&
+        !listed.seasons.includes(requiredSeason)
+      )
+        return false;
+      return true;
+    });
     const lookupCorpus = normalizeText(
       lookupHints.map((hint) => hint.title).join(" "),
     );
-    const searchName = normalizeText(options.searchQuery?.split(/["#]/, 1)[0]);
-    const lockedPlayer = options.searchQuery
-      ? searchName.split(" ").length >= 2 && lookupCorpus.includes(searchName)
-        ? searchName
-        : null
-      : normalizeText(playerFromText(ocrText)) ||
-        this.detectLockedPlayer(
-          `${ocrText} ${backText} ${lookupCorpus}`,
-          references,
-        );
+    // Keep the spelling for display. Only the comparison key should lose
+    // punctuation such as the period in a surname particle.
+    const printedName = options.searchQuery
+      ? searchPlayer(
+          options.searchQuery,
+          lookupHints.map((h) => h.title),
+        )
+      : (ocr.hints.player ?? playerFromText(ocrText));
+    const lockedPlayer =
+      normalizeText(printedName) ||
+      (options.searchQuery
+        ? null
+        : this.detectLockedPlayer(
+            `${ocrText} ${backText} ${lookupCorpus}`,
+            // A teammate mentioned in the biography cannot override a
+            // different printed number just because both names were legible.
+            numbers.length === 1
+              ? references.filter(
+                  (r) =>
+                    r.cardNumber && sameCardNumber(r.cardNumber, numbers[0]),
+                )
+              : references,
+          ));
     const lookupDerivedReferences = this.buildLookupDerivedReferences(
       lookupHints,
-      lockedPlayer,
+      printedName || lockedPlayer,
     );
+    const spatialPlayer = normalizeText(ocr.hints.player);
+    const spatialLock = !!spatialPlayer && numbers.length === 1;
+    const catalog = spatialLock
+      ? references.filter(
+          (r) =>
+            matchesSpatialPlayer(r.player, spatialPlayer, !!r.cardNumber) &&
+            (!r.cardNumber || sameCardNumber(r.cardNumber, numbers[0])),
+        )
+      : references;
     const allReferences = this.filterReferencesForRanking(
       // An explicit search must still surface new cards when many local
       // copies would otherwise fill all eight ranking slots.
       this.dedupeReferencesByKey(
         options.webOnly
           ? lookupDerivedReferences
-          : [...references, ...lookupDerivedReferences],
+          : [...catalog, ...lookupDerivedReferences],
       ),
     );
 
     if (!allReferences.length) {
       if (options.webOnly) return [];
+      const draft = {
+        name: ocr.hints.player || ocrText || "Unknown Card",
+        player: ocr.hints.player ?? null,
+        cardNumber: numbers.length === 1 ? numbers[0] : null,
+      };
       const fallbackValidation = this.validationService.validateCandidate(
-        {
-          name: ocrText || "Unknown Card",
-        },
+        draft,
         ocrText,
       );
 
       return [
         {
-          name: ocrText || "Unknown Card",
+          ...draft,
           set: null,
           setName: null,
           legacySetText: null,
-          brand: null,
+          brand:
+            spatialLock &&
+            ocr.hints.brands.length === 1 &&
+            (ocr.hints.copyrightYear || ocr.hints.frontSeason)
+              ? this.titleCase(ocr.hints.brands[0])
+              : null,
           year: null,
-          season: null,
-          cardNumber: null,
-          player: null,
+          season: ocr.hints.frontSeason ?? null,
           variant: null,
           sport: null,
           source: "ocr_fallback",
@@ -1044,24 +1147,43 @@ export class ScanService {
         const yearBonus = this.computeYearBonus(
           reference.year,
           ocr.hints.years,
-          ocrText,
-          ocr.hints.copyrightYear,
+          ocr.hints.frontSeason ? undefined : ocr.hints.copyrightYear,
         );
         const structuredReference = this.countReferenceSignals(reference) >= 2;
         const playerBonus = structuredReference
           ? this.computePlayerBonus(reference.player, ocrText, backText)
           : 0;
         const playerLockBonus = structuredReference
-          ? this.computePlayerLockBonus(reference.player, lockedPlayer)
+          ? this.computePlayerLockBonus(
+              reference.player,
+              lockedPlayer,
+              spatialLock && !!reference.cardNumber,
+            )
           : 0;
-        const setBonus = this.computeSetBonus(reference, ocrText, backText, [
-          ...ocr.hints.brands,
-          ...ocr.hints.subsets,
-        ]);
-        const numberBonus = this.computeNumberBonus(
-          reference,
-          ocr.hints.cardNumbers,
-        );
+        // Adjacent releases can share a year. Require the full season
+        // before suggesting a match to a front label or an explicit query.
+        const seasonUnconfirmed =
+          requiredSeason &&
+          (normalizeStoredSeason(reference.season) !== requiredSeason ||
+            (reference.year != null &&
+              !matchesCopyright(requiredSeason, reference.year)));
+        const manualReview =
+          seasonUnconfirmed ||
+          (options.searchQuery && numbers.length > 0 && !lockedPlayer);
+        const setBonus = manualReview
+          ? 0
+          : this.computeSetBonus(reference, ocrText, backText, [
+              ...ocr.hints.brands,
+              ...ocr.hints.subsets,
+            ]);
+        const unconfirmedProduct =
+          options.searchQuery &&
+          (ocr.hints.brands.length > 0 || ocr.hints.subsets.length > 0) &&
+          setBonus === 0;
+        const numberBonus =
+          manualReview || unconfirmedProduct
+            ? 0
+            : this.computeNumberBonus(reference, numbers);
         const lookupBonus =
           structuredReference && lookupHints.length > 0
             ? this.computeLookupBonus(searchable, lookupCorpus)
@@ -1144,7 +1266,10 @@ export class ScanService {
         return b.score - a.score;
       });
 
-    const playerFiltered = this.filterByLockedPlayer(ranked, lockedPlayer);
+    // Spatial candidates already passed the number and name checks above.
+    const playerFiltered = spatialLock
+      ? ranked
+      : this.filterByLockedPlayer(ranked, lockedPlayer);
     return this.trimLowConfidenceTail(playerFiltered);
   }
 
@@ -1277,6 +1402,7 @@ export class ScanService {
         },
       },
       ocr: {
+        ...(input.ocrResult ? { hints: input.ocrResult.hints } : {}),
         frontTextLength: input.ocrResult?.frontText.length ?? 0,
         backTextLength: input.ocrResult?.backText.length ?? 0,
         structuredHintCounts,
@@ -1306,24 +1432,12 @@ export class ScanService {
   private computeYearBonus(
     referenceYear: number | null,
     hintYears: number[],
-    ocrText: string,
     copyrightYear?: number,
   ): number {
-    if (referenceYear && copyrightYear)
-      return referenceYear === copyrightYear ? 0.22 : 0;
-    if (!referenceYear) {
-      return 0;
-    }
-
-    if (hintYears.includes(referenceYear)) {
-      return 0.22;
-    }
-
-    if (normalizeText(ocrText).includes(String(referenceYear))) {
-      return 0.1;
-    }
-
-    return 0;
+    // Only structured dates qualify. Raw OCR also contains biography and stats.
+    if (!referenceYear) return 0;
+    const relevant = copyrightYear ? [copyrightYear] : hintYears;
+    return relevant.includes(referenceYear) ? 0.22 : 0;
   }
 
   private computePlayerBonus(
@@ -1358,6 +1472,7 @@ export class ScanService {
   private computePlayerLockBonus(
     player: string | null,
     lockedPlayer: string | null,
+    allowMiddle: boolean,
   ): number {
     if (!lockedPlayer) {
       return 0;
@@ -1368,7 +1483,7 @@ export class ScanService {
       return -0.3;
     }
 
-    if (normalizedPlayer === lockedPlayer) {
+    if (matchesSpatialPlayer(player, lockedPlayer, allowMiddle)) {
       return 0.12;
     }
 
@@ -1432,8 +1547,7 @@ export class ScanService {
       return 0;
     }
 
-    const key = (n: string) => normalizeText(n).replace(/ /g, "");
-    if (cardNumbers.some((n) => key(n) === key(referenceNumber))) return 0.3;
+    if (cardNumbers.some((n) => sameCardNumber(n, referenceNumber))) return 0.3;
     return cardNumbers.some((n) => /^[A-Z]+-\d/.test(n)) ? -0.25 : 0;
   }
 
@@ -1565,13 +1679,8 @@ export class ScanService {
       if (
         hint.source !== "web_lookup" ||
         !hint.title ||
-        !this.isLookupHintCardLike(hint, lockedPlayer)
+        !this.isLookupHintCardLike(hint, normalizeText(lockedPlayer))
       ) {
-        continue;
-      }
-
-      const normalizedTitle = normalizeText(hint.title);
-      if (lockedPlayer && !normalizedTitle.includes(lockedPlayer)) {
         continue;
       }
 
@@ -1612,8 +1721,8 @@ export class ScanService {
     }
 
     const normalizedTitle = normalizeText(title);
-    const yearMatch = normalizedTitle.match(/\b(19\d{2}|20\d{2})\b/);
-    const year = yearMatch ? Number(yearMatch[1]) : null;
+    const printed = parseStructuredCardHints(title);
+    const year = printed.years[0] ?? null;
     const normalized = this.titleNormalizationService.parseDeterministic(
       title,
       {
@@ -1640,9 +1749,11 @@ export class ScanService {
       normalized.fields.setName ??
       this.extractLookupSet(segments, normalizedTitle);
     const brand = normalized.fields.brand ?? null;
-    const season = normalized.fields.season ?? null;
+    const season = printed.seasons[0] ?? null;
     const cardNumber =
-      normalized.fields.cardNumber ?? this.extractCardNumberFromText(title);
+      printed.cardNumbers[0] ??
+      normalized.fields.cardNumber ??
+      this.extractCardNumberFromText(title);
     const variant =
       normalized.fields.variant ?? this.extractLookupVariant(segments);
     const player =
@@ -1963,8 +2074,13 @@ export class ScanService {
       return false;
     }
 
-    if (lockedPlayer && !normalizedTitle.includes(lockedPlayer)) {
-      return false;
+    if (lockedPlayer) {
+      const words = " " + normalizedTitle + " ";
+      const [first, last, extra] = lockedPlayer.split(" ");
+      const surnameFirst =
+        !extra && last && words.includes(" " + last + " " + first + " ");
+      if (!surnameFirst && !words.includes(" " + lockedPlayer + " "))
+        return false;
     }
 
     if (this.isKnownProfileDomain(hint.url)) {
