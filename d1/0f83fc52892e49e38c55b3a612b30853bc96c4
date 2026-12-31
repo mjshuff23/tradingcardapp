@@ -1,0 +1,18 @@
+apps/backend/test/hosted-scan.spec.ts
+  h_d7f45408b008e1 1-86
+infra/railway/stage.sh
+  h_d7f45408b008e1 5-9,11
+scripts/offline.test.cjs
+  h_d7f45408b008e1 79-89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d10f83fc52892e49e38c55b3a612b30853bc96c4",
+  "prompts": {},
+  "humans": {
+    "h_d7f45408b008e1": {
+      "author": "Michael Shuff <mjshuff23@gmail.com>"
+    }
+  }
+}
