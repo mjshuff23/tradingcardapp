@@ -1,0 +1,22 @@
+LOCAL-AUDIT.md
+  h_d7f45408b008e1 10,12,72
+README.md
+  h_d7f45408b008e1 26-29
+infra/railway/README.md
+  h_d7f45408b008e1 13-23
+scripts/generate-garage-config.js
+  h_d7f45408b008e1 64-81
+scripts/offline.test.cjs
+  h_d7f45408b008e1 47-78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f3537ec3f1df7707e7f9894952cfbd037c7286c7",
+  "prompts": {},
+  "humans": {
+    "h_d7f45408b008e1": {
+      "author": "Michael Shuff <mjshuff23@gmail.com>"
+    }
+  }
+}
