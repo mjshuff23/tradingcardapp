@@ -1,0 +1,24 @@
+SPATIAL-OCR-PLAN.md
+  h_d7f45408b008e1 72-78
+apps/backend/src/ocr/card-layout.ts
+  h_d7f45408b008e1 131-135,323-324,332,391,394-396
+apps/backend/src/ocr/ocr.service.ts
+  h_d7f45408b008e1 345
+apps/backend/src/scan/scan.service.ts
+  h_d7f45408b008e1 1009-1031,1034,1156-1170,1181,1679
+apps/backend/test/card-discovery.spec.ts
+  h_d7f45408b008e1 541-546,548-549,630-664
+apps/backend/test/spatial-ocr.spec.ts
+  h_d7f45408b008e1 652-730
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e905b72aca399c6a2f82bd022f2701078e71fb8b",
+  "prompts": {},
+  "humans": {
+    "h_d7f45408b008e1": {
+      "author": "Michael Shuff <mjshuff23@gmail.com>"
+    }
+  }
+}
