@@ -46,6 +46,11 @@ import {
   totalStructuredHintCount,
 } from "./scan-diagnostics.util";
 
+function sameCardNumber(a: string, b: string) {
+  const key = (n: string) => normalizeText(n).replace(/ /g, "");
+  return key(a) === key(b);
+}
+
 function catalogId(diagnostics: Prisma.JsonValue) {
   const reference = (diagnostics as ScanCandidateDiagnostics | null)?.reference;
   return reference?.source === "catalog_card" &&
@@ -259,7 +264,9 @@ export class ScanService {
     );
 
     const text = scanJob.ocrText ?? "";
-    const hints = parseStructuredCardHints(text);
+    const hints =
+      this.parseScanJobDiagnostics(scanJob.diagnostics)?.ocr?.hints ??
+      parseStructuredCardHints(text);
     const player = scanJob.candidates.find(
       (c) => c.player && normalizeText(text).includes(normalizeText(c.player)),
     )?.player;
@@ -291,10 +298,18 @@ export class ScanService {
       throw new ConflictException("This scan is no longer awaiting review.");
     if (!this.lookupService.discoveryProviders().includes(dto.provider))
       throw new BadRequestException("Search provider unavailable.");
-    const image =
-      dto.provider === "google_vision"
-        ? (await this.getScanImage(scanId, userId, "front")).buffer
-        : undefined;
+    let image: Buffer | undefined;
+    if (dto.provider === "google_vision") {
+      if (
+        !job.thumbnailImageKey ||
+        job.thumbnailImageKey === job.originalImageKey
+      )
+        throw new BadRequestException(
+          "Front preview unavailable. Please rescan before image search.",
+        );
+      image = (await this.storageService.readImage(job.thumbnailImageKey))
+        .buffer;
+    }
     const query = dto.query?.trim() ?? "";
     const hints = await this.lookupService.discover(
       dto.provider,
@@ -308,9 +323,11 @@ export class ScanService {
     const text = manual
       ? query.replace(/"(\d{1,6})"/g, "#$1")
       : (job.ocrText ?? "");
-    const parsed = parseStructuredCardHints(text);
-    const backLength =
-      this.parseScanJobDiagnostics(job.diagnostics)?.ocr?.backTextLength ?? 0;
+    const ocr = this.parseScanJobDiagnostics(job.diagnostics)?.ocr;
+    const parsed = manual
+      ? parseStructuredCardHints(text)
+      : (ocr?.hints ?? parseStructuredCardHints(text));
+    const backLength = ocr?.backTextLength ?? 0;
     const ranked = this.rankCandidates(
       {
         text,
@@ -932,9 +949,16 @@ export class ScanService {
     const ocrText = ocr.text;
     const backText = ocr.backText || "";
     const ocrTokens = tokenize(ocrText);
-    const lookupHints = ocr.lookup.hints.filter((hint) =>
-      this.isLookupHintCardLike(hint),
-    );
+    const numbers = ocr.hints.cardNumbers;
+    const lookupHints = ocr.lookup.hints.filter((hint) => {
+      if (!this.isLookupHintCardLike(hint)) return false;
+      // A name match cannot rescue a different printing such as #AW2 vs #132.
+      if (numbers.length !== 1) return true;
+      const listed = parseStructuredCardHints(hint.title).cardNumbers;
+      return (
+        !listed.length || listed.some((n) => sameCardNumber(n, numbers[0]))
+      );
+    });
     const lookupCorpus = normalizeText(
       lookupHints.map((hint) => hint.title).join(" "),
     );
@@ -943,7 +967,7 @@ export class ScanService {
       ? searchName.split(" ").length >= 2 && lookupCorpus.includes(searchName)
         ? searchName
         : null
-      : normalizeText(playerFromText(ocrText)) ||
+      : normalizeText(ocr.hints.player ?? playerFromText(ocrText)) ||
         this.detectLockedPlayer(
           `${ocrText} ${backText} ${lookupCorpus}`,
           references,
@@ -952,36 +976,46 @@ export class ScanService {
       lookupHints,
       lockedPlayer,
     );
+    const spatialPlayer = normalizeText(ocr.hints.player);
+    const catalog =
+      spatialPlayer && numbers.length === 1
+        ? references.filter(
+            (r) =>
+              normalizeText(r.player) === spatialPlayer &&
+              (!r.cardNumber || sameCardNumber(r.cardNumber, numbers[0])),
+          )
+        : references;
     const allReferences = this.filterReferencesForRanking(
       // An explicit search must still surface new cards when many local
       // copies would otherwise fill all eight ranking slots.
       this.dedupeReferencesByKey(
         options.webOnly
           ? lookupDerivedReferences
-          : [...references, ...lookupDerivedReferences],
+          : [...catalog, ...lookupDerivedReferences],
       ),
     );
 
     if (!allReferences.length) {
       if (options.webOnly) return [];
+      const draft = {
+        name: ocr.hints.player || ocrText || "Unknown Card",
+        player: ocr.hints.player ?? null,
+        cardNumber: numbers.length === 1 ? numbers[0] : null,
+      };
       const fallbackValidation = this.validationService.validateCandidate(
-        {
-          name: ocrText || "Unknown Card",
-        },
+        draft,
         ocrText,
       );
 
       return [
         {
-          name: ocrText || "Unknown Card",
+          ...draft,
           set: null,
           setName: null,
           legacySetText: null,
           brand: null,
           year: null,
           season: null,
-          cardNumber: null,
-          player: null,
           variant: null,
           sport: null,
           source: "ocr_fallback",
@@ -1044,7 +1078,6 @@ export class ScanService {
         const yearBonus = this.computeYearBonus(
           reference.year,
           ocr.hints.years,
-          ocrText,
           ocr.hints.copyrightYear,
         );
         const structuredReference = this.countReferenceSignals(reference) >= 2;
@@ -1277,6 +1310,7 @@ export class ScanService {
         },
       },
       ocr: {
+        ...(input.ocrResult ? { hints: input.ocrResult.hints } : {}),
         frontTextLength: input.ocrResult?.frontText.length ?? 0,
         backTextLength: input.ocrResult?.backText.length ?? 0,
         structuredHintCounts,
@@ -1306,24 +1340,12 @@ export class ScanService {
   private computeYearBonus(
     referenceYear: number | null,
     hintYears: number[],
-    ocrText: string,
     copyrightYear?: number,
   ): number {
-    if (referenceYear && copyrightYear)
-      return referenceYear === copyrightYear ? 0.22 : 0;
-    if (!referenceYear) {
-      return 0;
-    }
-
-    if (hintYears.includes(referenceYear)) {
-      return 0.22;
-    }
-
-    if (normalizeText(ocrText).includes(String(referenceYear))) {
-      return 0.1;
-    }
-
-    return 0;
+    // Only structured dates qualify. Raw OCR also contains biography and stats.
+    if (!referenceYear) return 0;
+    const relevant = copyrightYear ? [copyrightYear] : hintYears;
+    return relevant.includes(referenceYear) ? 0.22 : 0;
   }
 
   private computePlayerBonus(
@@ -1432,8 +1454,7 @@ export class ScanService {
       return 0;
     }
 
-    const key = (n: string) => normalizeText(n).replace(/ /g, "");
-    if (cardNumbers.some((n) => key(n) === key(referenceNumber))) return 0.3;
+    if (cardNumbers.some((n) => sameCardNumber(n, referenceNumber))) return 0.3;
     return cardNumbers.some((n) => /^[A-Z]+-\d/.test(n)) ? -0.25 : 0;
   }
 
@@ -1612,8 +1633,8 @@ export class ScanService {
     }
 
     const normalizedTitle = normalizeText(title);
-    const yearMatch = normalizedTitle.match(/\b(19\d{2}|20\d{2})\b/);
-    const year = yearMatch ? Number(yearMatch[1]) : null;
+    const printed = parseStructuredCardHints(title);
+    const year = printed.years[0] ?? null;
     const normalized = this.titleNormalizationService.parseDeterministic(
       title,
       {
@@ -1640,9 +1661,11 @@ export class ScanService {
       normalized.fields.setName ??
       this.extractLookupSet(segments, normalizedTitle);
     const brand = normalized.fields.brand ?? null;
-    const season = normalized.fields.season ?? null;
+    const season = printed.seasons[0] ?? null;
     const cardNumber =
-      normalized.fields.cardNumber ?? this.extractCardNumberFromText(title);
+      printed.cardNumbers[0] ??
+      normalized.fields.cardNumber ??
+      this.extractCardNumberFromText(title);
     const variant =
       normalized.fields.variant ?? this.extractLookupVariant(segments);
     const player =

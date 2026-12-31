@@ -1,0 +1,27 @@
+# Spatial OCR and image discovery
+
+## Scope and plan
+
+Start at main 280afff in a separate worktree. Keep photos, keys and raw word coordinates out of Git. No production writes.
+
+1. Reproduce the Robertson failure using local OCR and failing tests. Recover the stacked name and isolated number. Treat nearby publisher and copyright evidence as stronger than biography and statistics. Normalize season notation.
+2. Carry these clues through scan review and candidate selection. Preserve offline behavior, manual search and earlier scans. Avoid presenting contradictory web titles as a match for a specific card.
+3. Exercise the opt-in Google Vision Web Detection path, including missing credentials, timeouts and rejected responses. Keep paid requests explicit. Check configuration without printing keys.
+4. Run the full repository verification, offline integration and browser regressions where available. Compare actual before and after OCR on the two supplied photos and record limitations.
+
+## Done when
+
+The Robertson query contains Alvin Robertson and 132, omits birth and career dates, and avoids inventing a set or season. Tests cover spatial and non-spatial inputs, supported season formats, conflicting identifiers and Google request handling. Report live provider verification separately.
+
+## Progress
+
+- Created feat/spatial-card-ocr at the merged main revision. Baseline scan suggested 1962. Confirmed manual Google discovery exists in the backend and review UI. Railway lacked the Vision key at the last read-only check.
+- Offline npm ci installed the lockfile with Node 24.18.0 and npm 11.16.0. Demo settings initialized separately. The existing demo uses the default ports, so use isolated loopback ports for runtime tests.
+- Red phase reproduced 11 failing checks, including 1991-92 from a stats row beating a product season. The user will handle Google Cloud credentials. No live provider requests.
+- Green phase on the first 26 tests. Tesseract on both supplied JPEGs returned Alvin Robertson and 132 with no guessed year, set or brand. No filename hints used.
+- Reproduced six review and Google discovery failures. The targeted suite then passed (33 checks). Full run had one assertion on the former private return shape. Kept the same expected identifier text on the new result's text property.
+- Added checks for a season next to a matching copyright, a dropped dash after a number, and Google timeout handling. Removed the fallback bonus for rejected dates still visible in OCR debug text. Replaced array.at to keep the existing ES2020 target.
+- The fixture copy uses separate loopback ports (UI 13000, API 13001, PostgreSQL 15433, Garage 13900) and separate volumes. Only port literals were adjusted in the copy, including the demo login guard. No changes to tracked ports or auth. Restored the missing staging script to the isolated copy and ran integration again. The mobile photo check was repeated separately after the browser suite's intentional restart.
+- Confirmed the local launcher's hidden stdin path with a dummy key. The backend listed google_vision and automatic providers stayed off. No live Vision request. Keep real credentials outside this worktree.
+- Final checks passed. npm run verify ran 114 backend tests across 21 suites, both type checks, lint (three existing frontend image warnings), and both production builds. The alternate-port demo passed verify:integration and verify:e2e. All 12 migrations were current with no Prisma schema drift. Auth isolation, duplicate protection, binder and SPx scans passed.
+- Fresh two-photo upload and mobile reload showed one unselected Alvin Robertson #132 draft. The Google button appeared with simulated provider availability and issued one request on click. The simulated error kept the draft. The low-resolution footer never reliably recovered Hoops, SkyBox or 1992. Live Google results remain unverified.

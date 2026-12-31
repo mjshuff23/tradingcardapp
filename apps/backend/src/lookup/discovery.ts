@@ -19,12 +19,15 @@ export function discoveryQuery(
   player?: string,
 ) {
   const number = hints.cardNumbers[0];
+  const season = hints.seasons.find(
+    (s) => !hints.copyrightYear || s.startsWith(hints.copyrightYear + "-"),
+  );
   return [
-    playerFromText(text) ?? player,
+    hints.player ?? playerFromText(text) ?? player,
     number && '"' + number + '"',
     hints.brands[0]?.replace(/\b[a-z]/g, (c) => c.toUpperCase()),
     hints.subsets[0],
-    hints.copyrightYear ?? hints.seasons[0] ?? hints.years[0],
+    season ?? hints.copyrightYear ?? hints.years[0],
   ]
     .filter(Boolean)
     .join(" ");

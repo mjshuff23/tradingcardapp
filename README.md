@@ -219,7 +219,9 @@ Migration uses the configured target `S3_*` variables and optional `SOURCE_S3_*`
 ## Notes
 
 - OCR defaults to `tesseract` in backend (`OCR_PROVIDER=tesseract`) with fallback mode available via `OCR_PROVIDER=stub`.
-- Outside local-only mode, DuckDuckGo searches text. When Google credentials are configured, Google Vision Web Detection also searches by image.
+- New scans use Tesseract word positions to look for isolated numbers near the top corners of the back, names stacked under position labels, and seasons next to a product or copyright. If no reliable release date is visible, review can suggest just the player and number. The raw OCR stays available for review. Older scans retain the text-based fallback.
+- For manual image discovery, set `CARD_DISCOVERY=true`, `LOOKUP_PROVIDERS=none` and `GOOGLE_VISION_API_KEY` on the backend. Restrict the key to Cloud Vision API. **Search by image** sends only the front preview on demand, and reports an error if that preview is missing. Review still requires confirmation.
+- Automatic lookup is separate. Unless disabled, the standard backend can search DuckDuckGo and, with Google credentials, use Google Vision Web Detection on the uploaded images.
 - For the isolated demo, see [optional online discovery](LOCAL-AUDIT.md#optional-online-discovery). Review can search for missing cards using editable text with Tavily or a front preview with a Google Vision key. The default demo stays offline.
 - Scan upload supports `image` (front, required) and `backImage` (optional but recommended).
 - Matching now uses weighted scoring with structured OCR hints (`year`, `card number`, `brand`, `season`, `set`) when available.

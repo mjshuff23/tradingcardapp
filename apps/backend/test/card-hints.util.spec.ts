@@ -42,3 +42,40 @@ describe("parseStructuredCardHints", () => {
     expect(hints.cardNumbers).toHaveLength(0);
   });
 });
+
+describe("printed season notation", () => {
+  it.each(["1992–93", "1992—93", "1992/1993", "1992 93", "92-93"])(
+    "reads %s next to a product",
+    (printed) => {
+      const hints = parseStructuredCardHints(printed + " NBA Hoops");
+      expect(hints.seasons).toEqual(["1992-93"]);
+      expect(hints.years).toEqual([1992, 1993]);
+    },
+  );
+  it("rolls 1999-00 into the correct century", () => {
+    expect(parseStructuredCardHints("1999-00 Topps").years).toEqual([
+      1999, 2000,
+    ]);
+  });
+  it.each([
+    "1992-95",
+    "1992 93 REB 11",
+    "88-89 San Antonio",
+    "Born 1962-07-22",
+    "1992/03/14",
+  ])("does not treat %s as a product season", (printed) => {
+    expect(parseStructuredCardHints(printed).seasons).toEqual([]);
+  });
+});
+
+it("does not lose the season after a two-digit card number", () => {
+  expect(parseStructuredCardHints("Jordan #23 1992-93 Hoops").seasons).toEqual([
+    "1992-93",
+  ]);
+});
+
+it("finds a dropped dash even after the card number", () => {
+  expect(parseStructuredCardHints("Jordan #23 1992 93 Hoops").seasons).toEqual([
+    "1992-93",
+  ]);
+});

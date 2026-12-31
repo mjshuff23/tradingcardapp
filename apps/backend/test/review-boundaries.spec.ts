@@ -124,7 +124,7 @@ describe("Runtime boundaries", () => {
       .spyOn(ocr as any, "runAttempt")
       .mockResolvedValueOnce({ text: "MJ-22 Upper Deck irrelevant ©2001" })
       .mockResolvedValue({ quality: 1, text: "Michael Jordan" });
-    expect(await ocr["extractTextFromSingleImage"](buffer, "back")).toBe(
+    expect((await ocr["extractTextFromSingleImage"](buffer, "back")).text).toBe(
       "MJ-22 upper deck ©2001 Michael Jordan",
     );
   });

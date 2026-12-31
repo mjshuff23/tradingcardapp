@@ -213,3 +213,191 @@ describe("Review discovery", () => {
     );
   });
 });
+
+describe("review with spatial hints", () => {
+  afterEach(() => jest.restoreAllMocks());
+  const typed = "Alvin Robertson #132 1992-93 NBA Hoops";
+  const wrong =
+    "1991 92 Upper Deck ALVIN ROBERTSON Award Winners Hologram #AW2 | eBay";
+  const spatial = {
+    ...parseStructuredCardHints("#132"),
+    player: "Alvin Robertson",
+  };
+  const flat = "ALVIN 88-89 CYRRALE ROBERTSON BORN: 1962";
+  const preview = Buffer.from("front preview");
+  function fixture(thumbnailImageKey: string | null = "preview") {
+    const job = {
+      id: 3,
+      userId: "owner",
+      status: "NEEDS_REVIEW",
+      thumbnailImageKey,
+      originalImageKey: "original",
+      ocrText: flat,
+      candidates: [],
+      diagnostics: { ocr: { hints: spatial, backTextLength: flat.length } },
+    };
+    const service = new ScanService(
+      { scanJob: { findFirst: async () => job } } as never,
+      {} as never,
+      {
+        readImage: async (key: string) => ({
+          buffer: key === "preview" ? preview : Buffer.from("full-size"),
+        }),
+      } as never,
+      new ValidationService(),
+      new LookupService(
+        config({
+          CARD_DISCOVERY: "true",
+          GOOGLE_VISION_API_KEY: "local-test",
+          LOOKUP_PROVIDERS: "none",
+        }),
+      ),
+      {} as never,
+      {} as never,
+      new TitleNormalizationService(config({})),
+    );
+    return service;
+  }
+  it("retains the spatial query on review instead of re-parsing the flattened biography", async () => {
+    expect((await fixture().getScan(3, "owner")).discovery).toMatchObject({
+      cardNumbers: ["132"],
+      query: 'Alvin Robertson "132"',
+      providers: ["google_vision"],
+    });
+  });
+  it("blocks image discovery if only the full-resolution original remains", async () => {
+    const transport = jest
+      .spyOn(global, "fetch")
+      .mockRejectedValue(new Error("unexpected request"));
+    await expect(
+      fixture(null).discover(3, "owner", { provider: "google_vision" }),
+    ).rejects.toThrow(/preview/i);
+    expect(transport).not.toHaveBeenCalled();
+  });
+  it("keeps a usable OCR draft when the only catalog entry conflicts with player and number", () => {
+    const list = fixture()["rankCandidates"](
+      {
+        text: flat,
+        backText: flat,
+        hints: spatial,
+        lookup: { hints: [], corpus: "" },
+      },
+      [
+        {
+          name: "Shaquille O'Neal",
+          player: "Shaquille O'Neal",
+          brand: "Upper Deck",
+          set: "SPx",
+          year: 1996,
+          cardNumber: "35",
+          source: "catalog_card",
+        },
+      ] as never,
+    );
+    expect(list).toMatchObject([
+      {
+        source: "ocr_fallback",
+        player: "Alvin Robertson",
+        cardNumber: "132",
+        year: null,
+      },
+    ]);
+  });
+  it.each(["tavily", "google_vision"])(
+    "discards wrong-number %s pages even when nothing else matches",
+    (provider) => {
+      const manual = provider === "tavily";
+      const input = {
+        text: manual ? typed : flat,
+        backText: "",
+        hints: manual ? parseStructuredCardHints(typed) : spatial,
+        lookup: {
+          corpus: "",
+          hints: [
+            {
+              source: "web_lookup" as const,
+              provider,
+              url: "https://example.org/card",
+              title: wrong,
+              score: 0.55,
+            },
+          ],
+        },
+      };
+      const options = {
+        webOnly: true,
+        searchQuery: manual ? typed : undefined,
+      };
+      expect(fixture()["rankCandidates"](input, [], options)).toEqual([]);
+      input.lookup.hints[0].title = "1992–93 Hoops Alvin Robertson #132";
+      expect(fixture()["rankCandidates"](input, [], options)).toMatchObject([
+        { player: "Alvin Robertson", season: "1992-93", cardNumber: "132" },
+      ]);
+    },
+  );
+  it("keeps Google page matches when an adjacent result has no title, and ranks full image matches first", async () => {
+    const service = new LookupService(
+      config({ CARD_DISCOVERY: "true", GOOGLE_VISION_API_KEY: "local-test" }),
+    );
+    jest.spyOn(global, "fetch").mockResolvedValue(
+      Response.json({
+        responses: [
+          {
+            webDetection: {
+              pagesWithMatchingImages: [
+                {
+                  pageTitle: "Partial",
+                  url: "https://example.org/partial",
+                  partialMatchingImages: [{}],
+                },
+                { pageTitle: null, url: "https://example.org/empty" },
+                {
+                  pageTitle: "Exact",
+                  url: "https://example.org/full",
+                  fullMatchingImages: [{}],
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+    const found = await service.discover("google_vision", "", preview);
+    expect(found.map((h) => h.title)).toEqual(["Exact", "Partial"]);
+  });
+  it("does not restore a rejected birth year as a ranking bonus", () => {
+    const list = fixture()["rankCandidates"](
+      {
+        text: flat,
+        backText: flat,
+        hints: spatial,
+        lookup: { hints: [], corpus: "" },
+      },
+      [
+        {
+          name: "Alvin Robertson",
+          player: "Alvin Robertson",
+          brand: "Hoops",
+          set: "Hoops",
+          year: 1962,
+          cardNumber: "132",
+          source: "catalog_card",
+        },
+      ] as never,
+    );
+    expect(list[0].diagnostics.ranking.yearBonus).toBe(0);
+  });
+  it("does not treat a Vision timeout as an empty search or expose the provider message", async () => {
+    const lookup = new LookupService(
+      config({ CARD_DISCOVERY: "true", GOOGLE_VISION_API_KEY: "local-test" }),
+    );
+    jest
+      .spyOn(global, "fetch")
+      .mockRejectedValue(new DOMException("sensitive detail", "TimeoutError"));
+    await expect(
+      lookup.discover("google_vision", "", preview),
+    ).rejects.toMatchObject({
+      message: expect.stringMatching(/timed out/i),
+    });
+  });
+});

@@ -1,3 +1,4 @@
+import { layoutHints, mergeLayoutHints } from "./card-layout";
 import { isLocalOnly } from "../common/runtime";
 import {
   Injectable,
@@ -35,6 +36,7 @@ type OcrAttempt = {
   text: string;
   confidence: number;
   quality: number;
+  layout?: ReturnType<typeof layoutHints>;
 };
 
 @Injectable()
@@ -68,19 +70,25 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
     }
 
     try {
-      const [frontText, backText] = await Promise.all([
+      const [front, back] = await Promise.all([
         this.extractTextFromSingleImage(input.frontBuffer, "front"),
         input.backBuffer
           ? this.extractTextFromSingleImage(input.backBuffer, "back")
-          : Promise.resolve(""),
+          : Promise.resolve(undefined),
       ]);
 
+      const frontText = front.text;
+      const backText = back?.text ?? "";
       const combined = [frontText, backText]
         .filter(Boolean)
         .join(" ")
         .replace(/\s+/g, " ")
         .trim();
-      const hints = parseStructuredCardHints(frontText, backText);
+      const hints = mergeLayoutHints(
+        parseStructuredCardHints(frontText, backText),
+        front.layout,
+        back?.layout,
+      );
 
       if (combined.length > 0) {
         return {
@@ -173,7 +181,7 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
   private async extractTextFromSingleImage(
     fileBuffer: Buffer,
     sideLabel: "front" | "back",
-  ): Promise<string> {
+  ) {
     const worker = await this.getWorker();
     const variants = await this.createImageVariants(fileBuffer);
     const attempts: OcrAttempt[] = [];
@@ -181,6 +189,7 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
     // Sparse text finds isolated serials and the copyright line that page
     // segmentation often drops. Keep only those fields alongside the main read.
     let identifiers = "";
+    let layout: ReturnType<typeof layoutHints>;
     if (sideLabel === "back") {
       const sparse = await sharp(fileBuffer)
         .rotate()
@@ -197,6 +206,7 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
         Tesseract.PSM.SPARSE_TEXT,
       );
       if (read) {
+        layout = read.layout;
         const hints = parseStructuredCardHints("", read.text);
         identifiers = [
           ...hints.cardNumbers.filter((n) => /^[A-Z]{1,5}-\d/.test(n)),
@@ -207,8 +217,10 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
           .join(" ");
       }
     }
-    const withIdentifiers = (text: string) =>
-      [identifiers, text].filter(Boolean).join(" ");
+    const withIdentifiers = (text: string) => ({
+      text: [identifiers, text].filter(Boolean).join(" "),
+      layout,
+    });
 
     const fullPassModes: Array<{ name: string; psm: Tesseract.PSM }> = [
       { name: "auto", psm: Tesseract.PSM.AUTO },
@@ -224,6 +236,7 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
           mode.psm,
         );
         if (attempt) {
+          layout ??= attempt.layout;
           attempts.push(attempt);
           if (attempt.quality >= 0.86) {
             return withIdentifiers(attempt.text);
@@ -269,7 +282,7 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
     }
 
     if (!attempts.length) {
-      return identifiers;
+      return withIdentifiers("");
     }
 
     const best = [...attempts].sort((a, b) => b.quality - a.quality)[0];
@@ -332,6 +345,14 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
 
     return {
       label,
+      layout:
+        result.data.tsv &&
+        (label === "back:identifiers" || label.startsWith("front:normalized:"))
+          ? layoutHints(
+              result.data.tsv,
+              label.startsWith("front") ? "front" : "back",
+            )
+          : undefined,
       text,
       confidence,
       quality,
@@ -343,6 +364,7 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
       rawText
         // eslint-disable-next-line no-control-regex -- remove control bytes emitted by OCR
         .replace(/[\u0000-\u001F]+/g, " ")
+        .replace(/[‐‑‒–—−]/g, "-")
         .replace(/[^\w\s©\-.,/#:()]/g, " ")
         .replace(/\s+/g, " ")
         .trim()

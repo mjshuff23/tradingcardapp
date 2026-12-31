@@ -2,6 +2,7 @@ import { extractExplicitCardNumbers } from "./catalog-normalization.util";
 import { normalizeText } from "./normalize.util";
 
 export type StructuredCardHints = {
+  player?: string;
   years: number[];
   copyrightYear?: number;
   seasons: string[];
@@ -43,6 +44,41 @@ function unique<T>(items: T[]): T[] {
   return Array.from(new Set(items));
 }
 
+// Short dates and OCR-dropped punctuation are ambiguous outside a product label.
+const product =
+  "\\b(?:(?:nba|nhl|mlb|nfl) )?(?:" + BRAND_KEYWORDS.join("|") + ")\\b";
+const beforeProduct = new RegExp("^" + product, "i");
+const afterProduct = new RegExp(product + "$", "i");
+
+function printedSeasons(text: string): string[] {
+  const seasons: string[] = [];
+  // Look ahead so a number immediately before the season cannot consume it.
+  const matches = text.matchAll(
+    /\b(?=(((?:19|20)?\d{2})(\s*[-/‐‑‒–—−]\s*|\s+)((?:19|20)?\d{2}))\b(?![-/]\d))/g,
+  );
+  for (const match of matches) {
+    const [, printed, first, separator, last] = match;
+    if (first.length === 2 && !separator.trim()) continue;
+    if (first.length === 2 || !separator.trim()) {
+      const end = match.index + printed.length;
+      const before = text
+        .slice(Math.max(0, match.index - 25), match.index)
+        .trimEnd();
+      const after = text.slice(end, end + 25).trimStart();
+      if (!afterProduct.test(before) && !beforeProduct.test(after)) continue;
+    }
+    let year = Number(first);
+    if (first.length === 2) {
+      // Resolve the two-digit year to the latest plausible release.
+      year += 2000;
+      if (year > new Date().getFullYear() + 1) year -= 100;
+    }
+    if (String(year + 1).slice(-last.length) === last)
+      seasons.push(year + "-" + last.slice(-2));
+  }
+  return unique(seasons);
+}
+
 export function parseStructuredCardHints(
   frontText: string,
   backText?: string,
@@ -51,26 +87,10 @@ export function parseStructuredCardHints(
   const normalized = normalizeText(primaryText);
   const lowered = primaryText.toLowerCase();
 
-  const seasons = unique(
-    Array.from(
-      lowered.matchAll(
-        /\b(19\d{2}|20\d{2})\s*[-/]\s*(\d{2}|19\d{2}|20\d{2})\b/g,
-      ),
-    ).map((match) => {
-      const startYear = Number(match[1]);
-      const rawEnd = match[2];
-      const endYear =
-        rawEnd.length === 2
-          ? Math.floor(startYear / 100) * 100 + Number(rawEnd)
-          : Number(rawEnd);
-      return `${startYear}-${String(endYear).slice(-2)}`;
-    }),
-  );
-
+  const seasons = printedSeasons(primaryText);
   const seasonYears = seasons.flatMap((season) => {
     const start = Number(season.slice(0, 4));
-    const end = Number(`${Math.floor(start / 100)}${season.slice(5, 7)}`);
-    return [start, end];
+    return [start, start + 1];
   });
 
   const years = unique(
