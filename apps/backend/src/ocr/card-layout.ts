@@ -128,7 +128,11 @@ function frontPlayer(groups: Word[][]) {
       )
     )
       names.add(
-        line.map((w) => w.text[0] + w.text.slice(1).toLowerCase()).join(" "),
+        line
+          .map((w) =>
+            w.text.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()),
+          )
+          .join(" "),
       );
   }
   return names.size === 1 ? [...names][0] : undefined;
@@ -316,6 +320,8 @@ export function layoutHints(tsv: string, side: "front" | "back") {
     )
       frontDates.push(parsed);
   }
+  if (frontDates.length === 1 && !labels.some((label) => label.years.length))
+    labels.push(frontDates[0]);
   return {
     heading: headings.length === 1 ? headings[0] : undefined,
     player: side === "back" ? stackedPlayer(groups) : frontPlayer(groups),
@@ -323,7 +329,7 @@ export function layoutHints(tsv: string, side: "front" | "back") {
     confirmedNumbers,
     number: corners.size === 1 ? [...corners][0] : undefined,
     uncertainNumbers,
-    labels: !labels.length && frontDates.length === 1 ? frontDates : labels,
+    labels,
   };
 }
 
@@ -382,11 +388,12 @@ export function mergeLayoutHints(
   if (!front && !back) return raw;
   const labels = [...(front?.labels ?? []), ...(back?.labels ?? [])];
   const frontHints = parseStructuredCardHints(frontText);
-  if (!labels.length && !raw.copyrightYear) {
+  if (!labels.some((label) => label.years.length) && !raw.copyrightYear) {
     if (unambiguousReleaseDate(frontText, frontHints)) {
       labels.push(frontHints);
-    } else if (!back && backText) {
-      // If there are back coordinates, their column boundaries take priority.
+    } else if ((!back || back.sideways) && backText) {
+      // Upright column boundaries cannot validate a sideways footer. A
+      // complete product date can still survive in clean text.
       const backHints = parseStructuredCardHints(backText);
       if (hasProduct(backHints) && unambiguousReleaseDate(backText, backHints))
         labels.push(backHints);

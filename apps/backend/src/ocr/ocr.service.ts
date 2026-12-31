@@ -342,7 +342,7 @@ export class OcrService implements OnModuleDestroy, OnModuleInit {
       result.layout.uncertainNumbers = (
         result.layout.uncertainNumbers ?? []
       ).filter((n) => !confirmed.has(n));
-      result.layout.sideways = retained.some((a) => a.layout?.sideways);
+      result.layout.sideways ||= retained.some((a) => a.layout?.sideways);
     }
     return result;
   }

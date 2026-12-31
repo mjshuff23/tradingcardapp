@@ -1006,27 +1006,32 @@ export class ScanService {
     const lookupCorpus = normalizeText(
       lookupHints.map((hint) => hint.title).join(" "),
     );
-    const lockedPlayer = options.searchQuery
-      ? normalizeText(
-          searchPlayer(
-            options.searchQuery,
-            lookupHints.map((h) => h.title),
-          ),
-        ) || null
-      : normalizeText(ocr.hints.player ?? playerFromText(ocrText)) ||
-        this.detectLockedPlayer(
-          `${ocrText} ${backText} ${lookupCorpus}`,
-          // A teammate mentioned in the biography cannot override a
-          // different printed number just because both names were legible.
-          numbers.length === 1
-            ? references.filter(
-                (r) => r.cardNumber && sameCardNumber(r.cardNumber, numbers[0]),
-              )
-            : references,
-        );
+    // Keep the spelling for display. Only the comparison key should lose
+    // punctuation such as the period in a surname particle.
+    const printedName = options.searchQuery
+      ? searchPlayer(
+          options.searchQuery,
+          lookupHints.map((h) => h.title),
+        )
+      : (ocr.hints.player ?? playerFromText(ocrText));
+    const lockedPlayer =
+      normalizeText(printedName) ||
+      (options.searchQuery
+        ? null
+        : this.detectLockedPlayer(
+            `${ocrText} ${backText} ${lookupCorpus}`,
+            // A teammate mentioned in the biography cannot override a
+            // different printed number just because both names were legible.
+            numbers.length === 1
+              ? references.filter(
+                  (r) =>
+                    r.cardNumber && sameCardNumber(r.cardNumber, numbers[0]),
+                )
+              : references,
+          ));
     const lookupDerivedReferences = this.buildLookupDerivedReferences(
       lookupHints,
-      lockedPlayer,
+      printedName || lockedPlayer,
     );
     const spatialPlayer = normalizeText(ocr.hints.player);
     const spatialLock = !!spatialPlayer && numbers.length === 1;
@@ -1148,11 +1153,21 @@ export class ScanService {
               spatialLock && !!reference.cardNumber,
             )
           : 0;
-        // Both bonuses can trigger a suggestion in the UI. Keep a numbered
-        // search with an uncertain player available for manual review only.
-        const ambiguousPlayer =
-          options.searchQuery && numbers.length > 0 && !lockedPlayer;
-        const setBonus = ambiguousPlayer
+        // Both bonuses can trigger automatic selection. Adjacent releases
+        // share a year, so only the complete season can confirm a front label.
+        const frontSeason = ocr.hints.frontSeason;
+        const seasonUnconfirmed =
+          frontSeason &&
+          (!reference.season ||
+            !parseStructuredCardHints(reference.season).seasons.includes(
+              frontSeason,
+            ) ||
+            (reference.year != null &&
+              !ocr.hints.years.includes(reference.year)));
+        const manualReview =
+          seasonUnconfirmed ||
+          (options.searchQuery && numbers.length > 0 && !lockedPlayer);
+        const setBonus = manualReview
           ? 0
           : this.computeSetBonus(reference, ocrText, backText, [
               ...ocr.hints.brands,
@@ -1163,7 +1178,7 @@ export class ScanService {
           (ocr.hints.brands.length > 0 || ocr.hints.subsets.length > 0) &&
           setBonus === 0;
         const numberBonus =
-          ambiguousPlayer || unconfirmedProduct
+          manualReview || unconfirmedProduct
             ? 0
             : this.computeNumberBonus(reference, numbers);
         const lookupBonus =
@@ -1661,7 +1676,7 @@ export class ScanService {
       if (
         hint.source !== "web_lookup" ||
         !hint.title ||
-        !this.isLookupHintCardLike(hint, lockedPlayer)
+        !this.isLookupHintCardLike(hint, normalizeText(lockedPlayer))
       ) {
         continue;
       }

@@ -649,3 +649,82 @@ it("reconciles a hash confirmed in another retained pass", async () => {
       .cardNumbers,
   ).toEqual(["2"]);
 });
+
+it("keeps the only isolated season alongside a publisher-only badge", async () => {
+  const r = await readBack(portrait, undefined, [
+    [
+      ["UPPER", 145, 73, 96, 19],
+      ["DECK", 146, 97, 92, 18],
+      ["1992-93", 720, 600, 120, 24],
+    ],
+  ]);
+  expect(r.hints.brands).toEqual(["upper deck"]);
+  expect(r.hints.frontSeason).toBe("1992-93");
+  expect(r.hints.years).toEqual([1992, 1993]);
+});
+
+it("retains a sideways column seen only in the sparse identifier pass", async () => {
+  const column: Word[] = Array.from({ length: 8 }, (_, i) => [
+    "abc",
+    520,
+    100 + 60 * i,
+    15,
+    52,
+    58,
+  ]);
+  const r = await readBack(
+    [["P20", 98, 70, 84, 47, 97], ...column],
+    [["body", 510, 45, 50, 26]],
+    [],
+    5,
+    undefined,
+    [
+      ["©", 230, 520, 18, 20],
+      ["1993", 255, 520, 60, 20],
+      ["Upper", 325, 520, 75, 20],
+      ["Deck", 408, 520, 60, 20],
+      ["©", 480, 520, 18, 20],
+      ["1993", 506, 520, 60, 20],
+    ],
+  );
+  expect(r.hints.cardNumbers).toEqual(["P20"]);
+  expect(r.hints.copyrightYear).toBe(1993);
+});
+
+it.each([
+  ["O'NEAL", "O'Neal"],
+  ["ABDUL-JABBAR", "Abdul-Jabbar"],
+])(
+  "keeps punctuation and case in a front name plate %s",
+  async (printed, expected) => {
+    const [name, surname, role] = namePlate;
+    const r = await readBack([["P20", 98, 70, 84, 47, 97]], undefined, [
+      [name, [printed, surname[1], surname[2], surname[3], surname[4]], role],
+    ]);
+    expect(r.hints.player).toBe("Danny " + expected);
+  },
+);
+it.each([
+  ["1992-93 Upper Deck", ["1992-93"]],
+  ["1992-93 GP 82 Upper Deck", []],
+  ["Named MVP in 1992-93 Upper Deck", []],
+  ["Born 1962 Upper Deck", []],
+] as const)(
+  "keeps an unambiguous release when a sideways label has no date (%s)",
+  (text, expected) => {
+    const label = parseStructuredCardHints("Upper Deck");
+    const layout = layoutHints(
+      "1\t1\t0\t0\t0\t0\t0\t0\t1200\t852\t-1\t\n5\t1\t1\t1\t1\t1\t90\t61\t55\t33\t97\tP20",
+      "back",
+    )!;
+    const h = mergeLayoutHints(
+      parseStructuredCardHints("", text),
+      undefined,
+      { ...layout, sideways: true, labels: [label] },
+      "",
+      text,
+    );
+    expect(h.seasons).toEqual(expected);
+    expect(h.years).toEqual(expected.length ? [1992, 1993] : []);
+  },
+);

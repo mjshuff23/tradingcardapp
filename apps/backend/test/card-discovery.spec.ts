@@ -538,10 +538,15 @@ describe("review with spatial hints", () => {
     ).toEqual([]);
   });
   it("preserves a punctuated surname particle", () => {
+    const [hit] = manualResults(
+      "John St. John #12",
+      "1996 Upper Deck John St. John #12",
+    );
+    expect(hit.player).toBe("John St. John");
+    expect(hit.diagnostics.ranking.numberBonus).toBeGreaterThan(0);
     expect(
-      manualResults("John St. John #12", "1996 Upper Deck John St. John #12")[0]
-        .diagnostics.ranking.numberBonus,
-    ).toBeGreaterThan(0);
+      manualResults("John St. John #12", "1996 Upper Deck John John #12"),
+    ).toEqual([]);
   });
   it("verifies the entire name in a numbered checklist", () => {
     expect(
@@ -622,6 +627,41 @@ describe("review with spatial hints", () => {
       [],
     );
   });
+  it.each([
+    ["1991-92", 1992, false],
+    ["1993-94", 1993, false],
+    [null, 1993, false],
+    ["1992-93", 1992, true],
+    ["1992-93", 1993, true],
+  ] as const)(
+    "requires confirmation of the front season before suggesting %s (%i)",
+    (season, year, confirmed) => {
+      const text = "Danny Manning #P20 Upper Deck 1992-93";
+      const hints = {
+        ...parseStructuredCardHints(text),
+        player: "Danny Manning",
+        frontSeason: "1992-93",
+        copyrightYear: 1993,
+      };
+      const card = {
+        player: "Danny Manning",
+        name: "Danny Manning",
+        brand: "Upper Deck",
+        set: "Upper Deck",
+        season,
+        year,
+        cardNumber: "P20",
+        source: "catalog_card",
+      };
+      const [result] = fixture()["rankCandidates"](
+        { text, backText: "", hints, lookup: { corpus: "", hints: [] } },
+        [card] as never,
+      );
+      const { numberBonus, setBonus } = result.diagnostics.ranking;
+      expect(numberBonus > 0).toBe(confirmed);
+      expect(setBonus > 0).toBe(confirmed);
+    },
+  );
   function manualResults(query: string, title: string) {
     const text = searchText(query);
     return fixture()["rankCandidates"](
