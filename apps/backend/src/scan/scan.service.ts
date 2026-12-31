@@ -19,6 +19,8 @@ import {
 import { DiscoverScanDto } from "./dto/discover-scan.dto";
 import {
   isSurnameParticle,
+  matchesCopyright,
+  normalizeStoredSeason,
   parseStructuredCardHints,
   StructuredCardHints,
 } from "../common/card-hints.util";
@@ -977,6 +979,11 @@ export class ScanService {
     const backText = ocr.backText || "";
     const ocrTokens = tokenize(ocrText);
     const numbers = ocr.hints.cardNumbers;
+    const requiredSeason = options.searchQuery
+      ? ocr.hints.seasons.length === 1
+        ? ocr.hints.seasons[0]
+        : undefined
+      : ocr.hints.frontSeason;
     const lookupHints = ocr.lookup.hints.filter((hint) => {
       if (!this.isLookupHintCardLike(hint)) return false;
       const listed = parseStructuredCardHints(hint.title);
@@ -996,9 +1003,9 @@ export class ScanService {
         return false;
       if (
         options.searchQuery &&
-        ocr.hints.seasons.length === 1 &&
+        requiredSeason &&
         listed.seasons.length &&
-        !listed.seasons.includes(ocr.hints.seasons[0])
+        !listed.seasons.includes(requiredSeason)
       )
         return false;
       return true;
@@ -1153,17 +1160,13 @@ export class ScanService {
               spatialLock && !!reference.cardNumber,
             )
           : 0;
-        // Both bonuses can trigger automatic selection. Adjacent releases
-        // share a year, so only the complete season can confirm a front label.
-        const frontSeason = ocr.hints.frontSeason;
+        // Adjacent releases can share a year. Require the full season
+        // before suggesting a match to a front label or an explicit query.
         const seasonUnconfirmed =
-          frontSeason &&
-          (!reference.season ||
-            !parseStructuredCardHints(reference.season).seasons.includes(
-              frontSeason,
-            ) ||
+          requiredSeason &&
+          (normalizeStoredSeason(reference.season) !== requiredSeason ||
             (reference.year != null &&
-              !ocr.hints.years.includes(reference.year)));
+              !matchesCopyright(requiredSeason, reference.year)));
         const manualReview =
           seasonUnconfirmed ||
           (options.searchQuery && numbers.length > 0 && !lockedPlayer);

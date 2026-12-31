@@ -728,3 +728,33 @@ it.each([
     expect(h.years).toEqual(expected.length ? [1992, 1993] : []);
   },
 );
+
+it.each([
+  ["1992-93 Upper Deck", "1992-93"],
+  ["1992-93", "1992-93"],
+  ["1992-93 GP 82 Upper Deck", undefined],
+  ["1992-93 Upper Deck 1993-94", undefined],
+] as const)(
+  "preserves only a clear recovered front season (%s)",
+  (text, expected) => {
+    const back = layoutHints(
+      "1\t1\t0\t0\t0\t0\t0\t0\t1200\t852\t-1\t\n5\t1\t1\t1\t1\t1\t90\t61\t55\t33\t97\tP20",
+      "back",
+    );
+    const h = mergeLayoutHints(
+      parseStructuredCardHints(text, "P20"),
+      undefined,
+      back,
+      text,
+      "P20",
+    );
+    expect(h.frontSeason).toBe(expected);
+    const textOnly = mergeLayoutHints(
+      parseStructuredCardHints(text),
+      undefined,
+      undefined,
+      text,
+    );
+    expect(textOnly.frontSeason).toBe(expected);
+  },
+);

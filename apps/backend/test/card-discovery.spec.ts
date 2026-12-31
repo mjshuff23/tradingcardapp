@@ -633,6 +633,12 @@ describe("review with spatial hints", () => {
     [null, 1993, false],
     ["1992-93", 1992, true],
     ["1992-93", 1993, true],
+    ["92-93", 1993, true],
+    ["1992 93", 1993, true],
+    ["1992/1993", 1993, true],
+    ["1992-94", 1993, false],
+    ["1992-93 / 1993-94", 1993, false],
+    ["1992-93", 1995, false],
   ] as const)(
     "requires confirmation of the front season before suggesting %s (%i)",
     (season, year, confirmed) => {
@@ -662,6 +668,21 @@ describe("review with spatial hints", () => {
       expect(setBonus > 0).toBe(confirmed);
     },
   );
+  it.each([
+    ["1992-93 Hoops Alvin Robertson #132", true],
+    ["1992 Hoops Alvin Robertson #132", false],
+    ["Hoops Alvin Robertson #132", false],
+  ] as const)(
+    "requires the typed season before suggesting %s",
+    (title, confirmed) => {
+      const [hit] = manualResults(typed, title);
+      expect(hit.player).toBe("Alvin Robertson");
+      expect(hit.diagnostics.ranking.setBonus > 0).toBe(confirmed);
+      expect(hit.diagnostics.ranking.numberBonus > 0).toBe(confirmed);
+      if (!confirmed) expect(hit.score).toBeLessThan(0.75);
+    },
+  );
+
   function manualResults(query: string, title: string) {
     const text = searchText(query);
     return fixture()["rankCandidates"](

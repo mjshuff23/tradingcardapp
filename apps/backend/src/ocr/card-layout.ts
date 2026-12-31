@@ -385,20 +385,30 @@ export function mergeLayoutHints(
   frontText = "",
   backText = "",
 ): StructuredCardHints {
-  if (!front && !back) return raw;
-  const labels = [...(front?.labels ?? []), ...(back?.labels ?? [])];
+  const frontLabels = [...(front?.labels ?? [])];
+  const backLabels = [...(back?.labels ?? [])];
   const frontHints = parseStructuredCardHints(frontText);
-  if (!labels.some((label) => label.years.length) && !raw.copyrightYear) {
+  if (
+    !raw.copyrightYear &&
+    ![...frontLabels, ...backLabels].some((label) => label.years.length)
+  ) {
     if (unambiguousReleaseDate(frontText, frontHints)) {
-      labels.push(frontHints);
+      frontLabels.push(frontHints);
     } else if ((!back || back.sideways) && backText) {
       // Upright column boundaries cannot validate a sideways footer. A
       // complete product date can still survive in clean text.
       const backHints = parseStructuredCardHints(backText);
       if (hasProduct(backHints) && unambiguousReleaseDate(backText, backHints))
-        labels.push(backHints);
+        backLabels.push(backHints);
     }
   }
+  const face = [...new Set(frontLabels.flatMap((h) => h.seasons))];
+  const frontSeason = face.length === 1 ? face[0] : undefined;
+  // Region-only reads lack page coordinates. Preserve their original hints
+  // unless the front text independently establishes the release.
+  if (!front && !back && !frontSeason) return raw;
+
+  const labels = [...frontLabels, ...backLabels];
   const copyrightYear =
     labels.find((h) => h.copyrightYear)?.copyrightYear ?? raw.copyrightYear;
   // A low-confidence hash in the full read can otherwise override an
@@ -410,8 +420,6 @@ export function mergeLayoutHints(
       !back.uncertainNumbers.includes(n),
   );
   const seasons = [...new Set(labels.flatMap((h) => h.seasons))];
-  const face = [...new Set(front?.labels.flatMap((h) => h.seasons))];
-  const frontSeason = face.length === 1 ? face[0] : undefined;
   const player = back?.player ?? front?.player;
   const years = [...new Set(labels.flatMap((h) => h.years))];
   return {

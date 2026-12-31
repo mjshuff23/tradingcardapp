@@ -85,16 +85,30 @@ function printedSeasons(text: string): string[] {
       const after = text.slice(end, end + 25).trimStart();
       if (!afterProduct.test(before) && !beforeProduct.test(after)) continue;
     }
-    let year = Number(first);
-    if (first.length === 2) {
-      // Resolve the two-digit year to the latest plausible release.
-      year += 2000;
-      if (year > new Date().getFullYear() + 1) year -= 100;
-    }
-    if (String(year + 1).slice(-last.length) === last)
-      seasons.push(year + "-" + last.slice(-2));
+    const season = consecutiveSeason(first, last);
+    if (season) seasons.push(season);
   }
   return unique(seasons);
+}
+
+function consecutiveSeason(first: string, last: string) {
+  let year = Number(first);
+  if (first.length === 2) {
+    // Resolve the two-digit year to the latest plausible release.
+    year += 2000;
+    if (year > new Date().getFullYear() + 1) year -= 100;
+  }
+  if (String(year + 1).slice(-last.length) === last)
+    return year + "-" + last.slice(-2);
+}
+
+// A dedicated catalog field supplies the context missing from raw OCR.
+// Only accept a single complete range, including its century when present.
+export function normalizeStoredSeason(value: string | null | undefined) {
+  const parts = value
+    ?.trim()
+    .match(/^((?:19|20)?\d{2})(?:\s*[-/‐‑‒–—−]\s*|\s+)((?:19|20)?\d{2})$/);
+  return parts ? consecutiveSeason(parts[1], parts[2]) : undefined;
 }
 
 export function isSurnameParticle(word: string) {
