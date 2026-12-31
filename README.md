@@ -23,6 +23,10 @@ Use the [local runbook and audit results](LOCAL-AUDIT.md) for the 1996 SPx photo
 offline OCR, compiled app startup and end-to-end checks. Run that procedure in a
 fresh worktree **before** manually creating any environment files.
 
+## Railway hosting
+
+See the [Railway release guide](infra/railway/README.md) for the production builds, same-origin proxy, and optional shared demo.
+
 ## Environment
 
 1. Copy and fill env files:

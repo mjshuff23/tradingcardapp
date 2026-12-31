@@ -44,3 +44,35 @@ test("only a configured demo backend can use its search provider over HTTPS", (t
   blocked(options);
   assert.equal(connect.mock.callCount(), 4);
 });
+
+test("regenerating the same Garage config preserves the Docker bind mount", (t) => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const { execFileSync } = require("node:child_process");
+  const dir = fs.mkdtempDisposableSync(
+    path.join(require("node:os").tmpdir(), "garage-"),
+  );
+  t.after(() => dir.remove());
+  const script = path.join(dir.path, "scripts/generate-garage-config.js");
+  const output = path.join(dir.path, "garage.toml");
+  fs.mkdirSync(path.dirname(script));
+  fs.copyFileSync(path.join(__dirname, "generate-garage-config.js"), script);
+  fs.writeFileSync(
+    path.join(dir.path, "garage.toml.template"),
+    'token = "${TEST_TOKEN}"',
+  );
+  const generate = (token) =>
+    execFileSync(process.execPath, [script], { env: { TEST_TOKEN: token } });
+
+  generate("first");
+  const mounted = fs.statSync(output);
+  generate("first");
+  assert.equal(fs.statSync(output).ino, mounted.ino);
+  generate("rotated");
+  assert.equal(fs.readFileSync(output, "utf8"), 'token = "rotated"');
+  if (process.platform !== "win32") {
+    fs.chmodSync(output, 0o644);
+    generate("rotated");
+    assert.equal(fs.statSync(output).mode & 0o777, 0o600);
+  }
+});

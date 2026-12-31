@@ -10,6 +10,17 @@ The production services use separate builds from the workspace root. The fronten
 - Demo cards and notes become public on save. Each hosted demo session can review only its own scans. While the hosted demo is enabled, the backend accepts six upload attempts per minute and sixty per hour across all accounts on each replica. The limit resets on restart. Unfinished scans and their images persist and need a retention policy before wider use.
 - Set `OCR_PROVIDER=tesseract` and `OCR_LANG=eng` for bundled English OCR. `LOOKUP_PROVIDERS=none` disables automatic scan-time web queries. For user-initiated text lookup, set `CARD_DISCOVERY=true` and supply `TAVILY_API_KEY` on the backend. Use `CARD_METADATA_ENRICHMENT_PROVIDER_ORDER=duckduckgo` to keep Tavily out of finalize enrichment. Set `CARD_METADATA_ENRICHMENT_ENABLED=false` to disable model-based enrichment. Discovery limits are per process and do not replace provider spending controls.
 
+## Deploy from GitHub
+
+Both production services build from the repository root on `main`. Select the Dockerfile matching each service and use the image's start command.
+
+| Service | Dockerfile | HTTP health check |
+| --- | --- | --- |
+| backend | `apps/backend/Dockerfile.railway` | `/health` |
+| frontend | `apps/frontend/Dockerfile.railway` | `/health` |
+
+The frontend health check goes through the API proxy. Check the deployment commit for both services after a release. The first hosted release adds the nullable `ScanJob.demoSessionId` column via a committed migration. A database already running the CLI release should report no pending migrations.
+
 ## Deploy from a clean checkout
 
 The staging script selects tracked workspace files, omits environment files, test fixtures and seed data, and installs the production Dockerfile at the root of each upload. Use an absolute path outside the checkout. Verify the target Railway project, environment, and service names before publishing. Set `PROJECT_ID` in the shell.
