@@ -1,0 +1,38 @@
+README.md
+  h_d7f45408b008e1 222-224
+SPATIAL-OCR-PLAN.md
+  h_d7f45408b008e1 1-27
+apps/backend/src/common/card-hints.util.ts
+  h_d7f45408b008e1 5,47-81,90,93
+apps/backend/src/lookup/discovery.ts
+  h_d7f45408b008e1 22-24,26,30
+apps/backend/src/lookup/lookup.service.ts
+  h_d7f45408b008e1 208-212,217,219-224,235-242
+apps/backend/src/ocr/card-layout.ts
+  h_d7f45408b008e1 1-174
+apps/backend/src/ocr/ocr.service.ts
+  h_d7f45408b008e1 1,39,73,77,80-81,87-91,184,192,209,220-223,239,285,348-355,367
+apps/backend/src/scan/scan-diagnostics.util.ts
+  h_d7f45408b008e1 46
+apps/backend/src/scan/scan.service.ts
+  h_d7f45408b008e1 49-53,267-269,301-312,326-330,952-961,970,979-987,994,1000-1004,1006,1012,1313,1345-1348,1457,1636-1637,1664,1666-1668
+apps/backend/test/card-discovery.spec.ts
+  h_d7f45408b008e1 216-403
+apps/backend/test/card-hints.util.spec.ts
+  h_d7f45408b008e1 45-81
+apps/backend/test/review-boundaries.spec.ts
+  h_d7f45408b008e1 127
+apps/backend/test/spatial-ocr.spec.ts
+  h_d7f45408b008e1 1-151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "65c8899662edb51f067ac3996bef029c61a669dc",
+  "prompts": {},
+  "humans": {
+    "h_d7f45408b008e1": {
+      "author": "Michael Shuff <mjshuff23@gmail.com>"
+    }
+  }
+}
